@@ -1773,7 +1773,7 @@ Modes: a segmented choice `Minimal | Moderate | Detailed` in the settings column
 3. Record: `iteration = increment_iteration()`; `logger.log(iteration, get_evaluation_count(), error, now - start)`.
 4. Status text: `"{prefix}Fitting... {format_duration(elapsed)} | Evaluations {count} | "` + (steps arrive: `"RMS error {format_error(error)}"` [Rust: `"Control points {count} | RMS error ..."`, with the step's control points per section as in the count readout (`25`, `2 × 10`, or each section's, `13, 12`), since the search adds them as it goes] plus `" | Max deviation of last refit {format_error(dev)}"` [Rust: `of the last fit`] when known; else `"Best error {format_error(min of logged errors)}"`).
 5. Clear the "drawn" event; publish `{x copy, preview, new: True, status}`.
-6. Detailed mode: request an immediate tick (19.12.3) and wait for the "drawn" event in 50 ms slices, returning true if a cancel is requested meanwhile.
+6. Detailed mode: request an immediate tick (19.12.3) and wait for the "drawn" event in 50 ms slices, returning true if a cancel is requested meanwhile. [Rust: the fitting thread wakes the window, and is woken as the step is drawn.]
 7. Return false.
 
 `on_tick()` (GUI thread): nothing new -> return. If Detailed, or Moderate and at least 1.0 s since the last drawing: draw (show the loss, `update_live_plot(x, config, preview, tolerance)` (19.14.4), status = the published text), mark drawn. Otherwise mark drawn (releasing a waiting worker) and, if at least 0.5 s since the last status, show the status text.
@@ -1782,7 +1782,7 @@ Modes: a segmented choice `Minimal | Moderate | Detailed` in the settings column
 
 #### 19.12.3 Background work (`run_in_background(work, on_tick=None)`)
 
-Runs `work` on a daemon thread named `spline-fitter-work` [Rust: `spline-airfoil-designer-work`] while a local Qt event loop keeps the GUI responsive. A 50 ms timer (`TICK_MS`) calls `on_tick` (exceptions printed, not raised) and quits the loop when the thread has ended; `request_tick()` (callable from any thread) makes every running background job tick at once via a queued signal. During the work the interpreter thread switch interval is 0.0005 s (restored after). After the thread joins, `on_tick` runs once more. An exception from `work` is re-raised on the caller; otherwise its value is returned. Jobs may nest (a report measured during a fit).
+Runs `work` on a daemon thread named `spline-fitter-work` [Rust: `spline-airfoil-designer-work`] while a local Qt event loop keeps the GUI responsive. A 50 ms timer (`TICK_MS`) calls `on_tick` (exceptions printed, not raised) and quits the loop when the thread has ended; `request_tick()` (callable from any thread) makes every running background job tick at once via a queued signal [Rust: the window looks every 50 ms too, and the fitting thread wakes it for each step of Detailed and when the fit has ended (`Live::wake`); in the browser a fit's messages wake it]. During the work the interpreter thread switch interval is 0.0005 s (restored after). After the thread joins, `on_tick` runs once more. An exception from `work` is re-raised on the caller; otherwise its value is returned. Jobs may nest (a report measured during a fit).
 
 #### 19.12.4 From optimizer result to fit (`make_fit_result`, worker thread)
 

@@ -2,7 +2,9 @@
 //!
 //! The worker never touches the window. It records the error history,
 //! publishes the latest curves, and, in the Detailed live
-//! mode, waits until the window has drawn each step.
+//! mode, waits until the window has drawn each step. It wakes the window
+//! for each such step and when the fit has ended ([`Live::wake`]), so
+//! neither waits for the window's next look, 50 ms apart.
 //!
 //! In the browser the worker is a web worker (crates/spline-airfoil-designer-worker):
 //! the fit goes to it as a message and its updates and result come back as
@@ -15,12 +17,13 @@
 //! can.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 #[cfg(not(target_arch = "wasm32"))]
 use std::thread::JoinHandle;
 use std::time::Duration;
 use web_time::Instant;
 
+use eframe::egui;
 use spline_airfoil_designer::analysis::{fit_report_for, Report};
 use spline_airfoil_designer::geometry::{AirfoilData, Cut};
 use spline_airfoil_designer::models::{FitResult, OptimizationConfig, OptimizerType, SplineConfig, ToleranceMetric};
@@ -93,6 +96,11 @@ pub struct Live {
     refits: Mutex<Vec<Refit>>,
     /// Evaluations so far, a search's those of all its fits.
     evaluations: AtomicUsize,
+    /// The window that follows the fit, from its first look at it on.
+    window: OnceLock<egui::Context>,
+    /// The worker thread has ended, or is about to with its result made.
+    #[cfg(not(target_arch = "wasm32"))]
+    ended: AtomicBool,
 }
 
 impl Live {
@@ -105,6 +113,9 @@ impl Live {
             drawn: Condvar::new(),
             refits: Mutex::new(Vec::new()),
             evaluations: AtomicUsize::new(0),
+            window: OnceLock::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            ended: AtomicBool::new(false),
         })
     }
 
@@ -150,6 +161,14 @@ impl Live {
         Some(p.preview.clone())
     }
 
+    /// Has the window look at the fit at once. Before its first look it
+    /// has no need: that finds whatever was published until then.
+    fn wake(&self) {
+        if let Some(window) = self.window.get() {
+            window.request_repaint();
+        }
+    }
+
     /// Releases a worker waiting for the drawing of its step.
     fn mark_drawn(&self) {
         self.published.lock().unwrap().drawn = true;
@@ -183,6 +202,7 @@ impl Monitor for Progress {
         let mut p = self.live.published.lock().unwrap();
         *p = Published { preview: Some(preview), fresh: true, drawn: false };
         if self.live.mode() == LiveMode::Detailed && !cfg!(target_arch = "wasm32") {
+            self.live.wake();
             while !p.drawn {
                 let (guard, _) = self.live.drawn.wait_timeout(p, Duration::from_millis(50)).unwrap();
                 p = guard;
@@ -192,6 +212,19 @@ impl Monitor for Progress {
             }
         }
         false
+    }
+}
+
+/// Held by the worker thread: says that it has ended, also by a panic,
+/// and wakes the window.
+#[cfg(not(target_arch = "wasm32"))]
+struct Ending(Arc<Live>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Ending {
+    fn drop(&mut self) {
+        self.0.ended.store(true, Ordering::Release);
+        self.0.wake();
     }
 }
 
@@ -244,10 +277,16 @@ impl FitJob {
         let counts = options.tolerance.is_none().then(|| spline_airfoil_designer::optimize::fitted_counts(&config, &options, &airfoil).ok()).flatten();
         let (c, o, a) = (config.clone(), options.clone(), airfoil);
         #[cfg(not(target_arch = "wasm32"))]
-        let handle = std::thread::Builder::new()
-            .name("spline-airfoil-designer-work".into())
-            .spawn(crate::i18n::carry(move || work(c, o, a, monitor)))
-            .expect("the worker thread starts");
+        let handle = {
+            let ending = Ending(live.clone());
+            std::thread::Builder::new()
+                .name("spline-airfoil-designer-work".into())
+                .spawn(crate::i18n::carry(move || {
+                    let _ending = ending;
+                    work(c, o, a, monitor)
+                }))
+                .expect("the worker thread starts")
+        };
         #[cfg(target_arch = "wasm32")]
         let handle = browser::WorkerFit::start(c, o, a, monitor);
         FitJob { live, config, options, cut, name, counts, handle: Some(handle), last_draw: None, shown_refits: 0 }
@@ -257,6 +296,7 @@ impl FitJob {
     /// `outcome`, as a test hands it to the window.
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub fn ended(config: SplineConfig, options: OptimizationConfig, airfoil: &AirfoilData, live: Arc<Live>, outcome: Result<Outcome>) -> Self {
+        live.ended.store(true, Ordering::Release);
         let handle = std::thread::spawn(move || outcome);
         let (cut, name) = (airfoil.cut(), airfoil.display_name().to_string());
         FitJob { live, config, options, cut, name, counts: None, handle: Some(handle), last_draw: None, shown_refits: 0 }
@@ -282,7 +322,7 @@ impl FitJob {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn finished(&self) -> bool {
-        self.handle.as_ref().is_none_or(|h| h.is_finished())
+        self.live.ended.load(Ordering::Acquire)
     }
 
     /// The browser: takes what the worker sent; true once it has finished
@@ -312,8 +352,10 @@ impl FitJob {
         }
     }
 
-    /// The window's tick: a preview to draw, if due.
-    pub fn tick(&mut self, mode: LiveMode) -> Option<Preview> {
+    /// The tick of `window`: a preview to draw, if due.
+    pub fn tick(&mut self, window: &egui::Context, mode: LiveMode) -> Option<Preview> {
+        // Before the look, so nothing published after it is missed.
+        self.live.window.get_or_init(|| window.clone());
         let preview = self.live.take()?;
         let now = Instant::now();
         let due = match mode {
@@ -649,6 +691,43 @@ mod browser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fitting thread wakes the window that follows it: in Detailed for
+    /// each step, which it waits with until the window has looked, and in
+    /// every mode when it has ended, which the window then finds. (The
+    /// window looked every 50 ms, so a sweep lost up to that after each fit
+    /// and Detailed drew 20 steps a second at most.)
+    #[test]
+    fn the_fit_wakes_the_window() {
+        use spline_airfoil_designer::geometry::Outline;
+        let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+        let outline = Outline { coordinates: points, filename: "naca2412".into(), name: "NACA 2412".into(), precision: 6 };
+        let config = SplineConfig::default();
+        let airfoil = outline.cut(config.split()).unwrap();
+        for mode in LiveMode::ALL {
+            let window = egui::Context::default();
+            let (woken, wakes) = std::sync::mpsc::channel();
+            window.set_request_repaint_callback(move |_| woken.send(()).unwrap());
+            let mut job = FitJob::start(config.clone(), OptimizationConfig::default(), airfoil.clone(), Live::new("test", mode));
+            let (mut steps, mut ended) = (0, false);
+            // As the window: a look at the fit in each frame, and the next
+            // frame only once one is asked for.
+            while !ended {
+                let mut frame = window.run_ui(egui::RawInput::default(), |_| {
+                    steps += usize::from(job.tick(&window, mode).is_some());
+                    ended = job.finished();
+                });
+                frame.textures_delta.clear();
+                if !ended && !frame.viewport_output[&egui::ViewportId::ROOT].repaint_delay.is_zero() {
+                    wakes.recv_timeout(Duration::from_secs(60)).expect("the fit wakes the window");
+                }
+            }
+            assert!(job.join().is_ok());
+            if mode == LiveMode::Detailed {
+                assert_eq!(steps, job.live.history().len(), "every step is drawn");
+            }
+        }
+    }
 
     /// A search's step is published with the control points of each
     /// section, which the live curve draws; its refits are counted for the
