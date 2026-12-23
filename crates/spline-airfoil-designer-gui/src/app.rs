@@ -1567,10 +1567,10 @@ impl App {
             .on_table(s("menu-invert-filter"), "", |app, _| app.change_filters(|filters| filters.invert = !filters.invert))
             .check(filters.invert)
             .rule();
-        let attention = in_fitting.or(unless(self.has_attention(), crate::log::no_attention()));
+        let attention = in_fitting.map(str::to_string).or_else(|| self.attention_why_not());
         let menu = menu
             .on_table(s("menu-next-attention"), "F8", |app, _| app.next_attention(true))
-            .why_not(attention)
+            .why_not(attention.clone())
             .on_table(s("menu-prev-attention"), "Shift+F8", |app, _| app.next_attention(false))
             .why_not(attention)
             .rule();
