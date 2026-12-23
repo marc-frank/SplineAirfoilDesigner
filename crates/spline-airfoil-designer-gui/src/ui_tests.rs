@@ -3484,47 +3484,68 @@ fn wheel_zoom_glides_after_idle_in_either_focus_state() {
     }
 }
 
-/// Touch gestures zoom about the two fingers, even without mouse hover.
+/// Two fingers zoom the profile and the trace about their middle, not about
+/// the first of them, which moves the pointer as it does on a touch
+/// screen; the pinch of a trackpad zooms the plot under the pointer.
 #[test]
 fn a_two_finger_pinch_zooms_the_profile() {
     let mut h = harness();
     h.state_mut().new_naca_airfoil("2412", 41, true);
     h.run_steps(3);
-    let centre = h.state().regions.profile.center();
-    h.input_mut().events.push(egui::Event::PointerMoved(centre));
-    h.run_steps(1);
-    let before = h.state().main_plot.view.shown.unwrap();
-    for (phase, spread) in [(egui::TouchPhase::Start, 30.0), (egui::TouchPhase::Move, 60.0)] {
-        for id in 0..2 {
-            h.input_mut().events.push(egui::Event::Touch {
-                device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase,
-                pos: centre + egui::vec2(if id == 0 { -spread } else { spread }, 0.0), force: None,
-            });
+    // Two fingers either side of `at` move to twice their distance.
+    let spread = |h: &mut Harness<'static, App>, at: egui::Pos2| {
+        for (phase, apart) in [(egui::TouchPhase::Start, 30.0), (egui::TouchPhase::Move, 30.0), (egui::TouchPhase::Move, 60.0), (egui::TouchPhase::End, 60.0)] {
+            for id in 0..2 {
+                h.input_mut().events.push(egui::Event::Touch {
+                    device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase,
+                    pos: at + egui::vec2(if id == 0 { -apart } else { apart }, 0.0), force: None,
+                });
+            }
+            // As the system's window layer (egui-winit) has the first
+            // finger stand for the pointer.
+            let first = at - egui::vec2(apart, 0.0);
+            let button = |pressed| egui::Event::PointerButton { pos: first, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let events = &mut h.input_mut().events;
+            match phase {
+                egui::TouchPhase::Start => events.extend([egui::Event::PointerMoved(first), button(true)]),
+                egui::TouchPhase::End => events.extend([button(false), egui::Event::PointerGone]),
+                _ => events.push(egui::Event::PointerMoved(first)),
+            }
+            h.run_steps(1);
         }
         h.run_steps(1);
-    }
-    h.run_steps(1);
+    };
+    // Round the data point nearest to a quarter of the profile's width.
+    let sheet = h.state().regions.profile;
+    let quarter = sheet.left() + 0.25 * sheet.width();
+    let off = |h: &Harness<'static, App>, i: usize| (h.state().main_plot.drawn.data[i].x - quarter).abs();
+    let point = (0..41).min_by(|&i, &j| off(&h, i).total_cmp(&off(&h, j))).unwrap();
+    let (before, at) = (h.state().main_plot.view.shown.unwrap(), h.state().main_plot.drawn.data[point]);
+    assert!(at.x < sheet.left() + 0.35 * sheet.width(), "{at:?} in {sheet:?}");
+    spread(&mut h, at);
     let after = h.state().main_plot.view.shown.unwrap();
     assert!((before.width() / after.width() - 2.0).abs() < 0.01, "{before:?} to {after:?}");
+    assert!(h.state().main_plot.drawn.data[point].distance(at) < 0.5, "the point stays between the fingers: {at:?} to {:?}", h.state().main_plot.drawn.data[point]);
     assert!(!h.state().main_plot.view.follow);
-    for id in 0..2 {
-        h.input_mut().events.push(egui::Event::Touch {
-            device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase: egui::TouchPhase::End,
-            pos: centre, force: None,
-        });
-    }
-    h.run_steps(2);
-    // Trackpads and Safari can send Zoom events rather than Touch.
-    h.input_mut().events.push(egui::Event::Zoom(0.5));
-    h.run_steps(2);
-    assert!((h.state().main_plot.view.shown.unwrap().width() / before.width() - 1.0).abs() < 0.01);
-    let trace = h.state().trace.drawn.channels[0].2.center();
-    h.input_mut().events.push(egui::Event::PointerMoved(trace));
-    h.run_steps(1);
-    h.input_mut().events.push(egui::Event::Zoom(2.0));
-    h.run_steps(2);
+    // On the trace round a quarter of its width.
+    let area = h.state().trace.drawn.channels[0].2;
+    assert_eq!(h.state().trace.view_back(), (0.0, 1.0));
+    spread(&mut h, area.left_center() + egui::vec2(0.25 * area.width(), 0.0));
     let (a, b) = h.state().trace.view_back();
-    assert!((b - a - 0.5).abs() < 0.01, "the trace also pinches: {a} to {b}");
+    assert!((b - a - 0.5).abs() < 0.01 && (a + 0.25 * (b - a) - 0.25).abs() < 0.002, "the station stays between the fingers: {a} to {b}");
+    assert_eq!(h.state().main_plot.view.shown.unwrap(), after, "the profile stays put");
+    // Trackpads and Safari can send Zoom events rather than Touch.
+    let zoom = |h: &mut Harness<'static, App>, at: egui::Pos2, factor: f32| {
+        h.input_mut().events.push(egui::Event::PointerMoved(at));
+        h.run_steps(1);
+        h.input_mut().events.push(egui::Event::Zoom(factor));
+        h.run_steps(2);
+    };
+    zoom(&mut h, sheet.center(), 0.5);
+    assert!((h.state().main_plot.view.shown.unwrap().width() / before.width() - 1.0).abs() < 0.01);
+    zoom(&mut h, area.center(), 2.0);
+    let (a, b) = h.state().trace.view_back();
+    assert!((b - a - 0.25).abs() < 0.01, "the trace also pinches: {a} to {b}");
     assert!((h.state().main_plot.view.shown.unwrap().width() / before.width() - 1.0).abs() < 0.01, "the profile stays put when pinching the trace");
 }
 
