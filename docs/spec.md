@@ -2193,7 +2193,7 @@ Windows input, and the app leaves all mouse settings unchanged.
 
 The durations are those of Preferences (19.19); a change is used by the next wheel step.
 
-The profile, framed charts and trace advance the glide on every frame, including consecutive wheel events. The first step takes at most one predicted frame, excluding idle time before the event. Later steps take at most 100 ms. Fractional notches retain their fraction of the zoom. The profile's plus and minus keys add to the same glide: three notches a press, a quarter of a notch a repeat of the key held. A pinch zooms directly about the fingers or trackpad pointer, with the trace keeping the station under that position. Only the visible plot that owns the gesture responds. The web canvas handles touch gestures itself.
+The profile, framed charts and trace advance the glide on every frame, including consecutive wheel events. The first step takes at most one predicted frame, excluding idle time before the event. Later steps take at most 100 ms. Fractional notches retain their fraction of the zoom. A glide ends, its last step going all the way that is left, once that is too little to be seen: 0.05 points of a scroll, 1e-4 of a zoom's natural logarithm, 5e-5 of the stretch the trace is heading for (`motion::SCROLL_SETTLE`, `ZOOM_SETTLE`, `STRETCH_SETTLE`). The profile's plus and minus keys add to the same glide: three notches a press, a quarter of a notch a repeat of the key held. A pinch zooms directly about the fingers or trackpad pointer, with the trace keeping the station under that position. Only the visible plot that owns the gesture responds. The web canvas handles touch gestures itself.
 
 ### 19.21 Fields and sweeps
 

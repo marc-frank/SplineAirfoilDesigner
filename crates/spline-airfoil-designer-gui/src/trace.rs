@@ -1053,8 +1053,9 @@ impl Trace {
     fn step(&mut self, ctx: &egui::Context, motion_ms: u64) {
         let Some(g) = &mut self.glide else { return };
         let dt = crate::motion::step_dt(ctx, g.lo.fresh() || g.hi.fresh());
-        let d0 = g.lo.advance(dt, motion_ms, crate::motion::UNIT_SETTLE);
-        let d1 = g.hi.advance(dt, motion_ms, crate::motion::UNIT_SETTLE);
+        let settle = crate::motion::STRETCH_SETTLE * (g.to.1 - g.to.0);
+        let d0 = g.lo.advance(dt, motion_ms, settle);
+        let d1 = g.hi.advance(dt, motion_ms, settle);
         if g.lo.active() || g.hi.active() {
             self.view = clamp_view((self.view.0 + d0, self.view.1 + d1));
             ctx.request_repaint();
@@ -2508,6 +2509,32 @@ mod tests {
                     "quantity {quantity}, {stretch:?} at {width}: at {s} {v} against {e} (largest {largest})"
                 );
             }
+        }
+    }
+
+    /// The trace glides alike at every zoom: what is left when a glide ends
+    /// is a small part of the stretch in view, not of the outline, so deep
+    /// in it does not jump at the end, and over the whole outline it does
+    /// not go on unseen (review finding 436).
+    #[test]
+    fn a_glide_ends_alike_at_every_zoom() {
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        for span in [0.5, 0.01, LEAST_SPAN] {
+            let mut trace = Trace { view: (0.2, 0.2 + span), ..Default::default() };
+            trace.go((0.2 + span / 2.0, 0.2 + 1.5 * span), 650);
+            let (mut frames, mut last) = (0, 0.0);
+            while trace.glide.is_some() {
+                assert!(frames < 1000);
+                time += 1.0 / 60.0;
+                let before = trace.view.0;
+                let mut output = ctx.run_ui(egui::RawInput { time: Some(time), ..Default::default() }, |ui| trace.step(ui.ctx(), 650));
+                output.textures_delta.clear();
+                (frames, last) = (frames + 1, trace.view.0 - before);
+            }
+            assert!((trace.view.0 - (0.2 + span / 2.0)).abs() < 1e-12, "{:?}", trace.view);
+            assert!((120..=170).contains(&frames), "{frames} frames over a stretch of {span}");
+            assert!(last < 2e-4 * span, "a last step of {last} over a stretch of {span}");
         }
     }
 
