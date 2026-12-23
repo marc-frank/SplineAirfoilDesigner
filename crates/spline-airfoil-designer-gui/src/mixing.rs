@@ -2478,14 +2478,13 @@ impl App {
         }
         let base = egui::FontId::proportional(typeface::BASE);
         for (label, value) in rows {
-            let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::ROW_HEIGHT), Sense::hover());
+            let (rect, mut response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size::ROW_HEIGHT), Sense::hover());
             let left = head.label.left();
             let right = head.control.right();
             let value_width = crate::fonts::layout_width(ui, &value, &base);
-            let mut job = egui::text::LayoutJob::simple_singleline(label.clone(), base.clone(), p.pencil);
-            job.wrap = egui::text::TextWrapping::truncate_at_width((right - left - value_width - size::LABEL_GAP).max(0.0));
-            let galley = ui.painter().layout_job(job);
-            ui.painter().galley(egui::pos2(left, rect.center().y - galley.size().y / 2.0), galley, p.pencil);
+            if widgets::line_in(ui.painter(), rect.with_min_x(left).left_center(), right - left - value_width - size::LABEL_GAP, &label, base.clone(), p.pencil).elided {
+                response = response.on_hover_text(&label);
+            }
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
             // The value: a label of the toolkit's, so it can be selected
             // and copied, at the right of the control column.

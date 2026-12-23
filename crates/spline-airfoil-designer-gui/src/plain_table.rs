@@ -112,7 +112,9 @@ impl PlainTable<'_> {
         let rest = (width - bar - boxes - columns.iter().filter_map(|c| c.width).sum::<f32>()).max(0.0);
         let room = (rest - 2.0 * size::CELL_PADDING).max(0.0);
         let font = egui::FontId::proportional(typeface::BASE);
+        // The text cut short, where one was.
         let paint = |ui: &Ui, rect: Rect, cells: &[(String, egui::Color32)]| {
+            let mut cut = None;
             let mut x = rect.left() + boxes;
             for (column, (text, color)) in columns.iter().zip(cells) {
                 match column.width {
@@ -121,14 +123,15 @@ impl PlainTable<'_> {
                         ui.painter().text(at, egui::Align2::RIGHT_CENTER, text, font.clone(), *color);
                     }
                     None => {
-                        let mut job = egui::text::LayoutJob::simple_singleline(text.clone(), font.clone(), *color);
-                        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-                        let galley = ui.painter().layout_job(job);
-                        ui.painter().galley(egui::pos2(x + size::CELL_PADDING, rect.center().y - galley.size().y / 2.0), galley, *color);
+                        let at = egui::pos2(x + size::CELL_PADDING, rect.center().y);
+                        if widgets::line_in(ui.painter(), at, room, text, font.clone(), *color).elided {
+                            cut = Some(text.clone());
+                        }
                     }
                 }
                 x += column.width.unwrap_or(rest);
             }
+            cut
         };
         let box_rect = |r: Rect| {
             let at = egui::pos2(r.left() + (boxes - size::CHECK_BOX) / 2.0, r.center().y - size::CHECK_BOX / 2.0);
@@ -174,7 +177,7 @@ impl PlainTable<'_> {
             for i in range.chain(hidden) {
                 let rect = rect_of(i);
                 let sense = if i == current { egui::Sense::click() } else { egui::Sense::CLICK };
-                let response = ui.interact(rect, row_id(i), sense);
+                let mut response = ui.interact(rect, row_id(i), sense);
                 let is_selected = selected && i == current;
                 let fill = crate::grid::row_fill(p, i, is_selected, response.hovered());
                 if let Some(fill) = fill {
@@ -184,7 +187,9 @@ impl PlainTable<'_> {
                     focused = Some((rect, fill.unwrap_or(p.sheet)));
                 }
                 let Row { cells, name, tip } = row(ui, i, room);
-                paint(ui, rect, &cells);
+                if let Some(whole) = paint(ui, rect, &cells) {
+                    response = response.on_hover_text(whole);
+                }
                 if let Some(checks) = checks.as_mut().filter(|_| hidden != Some(i)) {
                     let one = widgets::on_top(ui, box_rect(rect), (id, "check", i), |ui| widgets::checkbox(ui, p, &mut checks.checked[i], ""));
                     one.accessible_name(&name).on_hover_text(checks.one_tip);

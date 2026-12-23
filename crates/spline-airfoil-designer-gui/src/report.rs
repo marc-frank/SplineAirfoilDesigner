@@ -1736,8 +1736,8 @@ pub fn notice_block(ui: &mut Ui, p: &Palette, notice: &Notice, rows: Option<usiz
 
 /// A group's head: a disclosure chevron and its name in Base Bold; closed,
 /// its values follow in pencil, after the hollow-triangle lamp in alert
-/// where a fact inside needs caution (what it is on hover). True when it
-/// was opened or closed.
+/// where a fact inside needs caution (what it is on hover); cut short,
+/// they are whole on hover. True when it was opened or closed.
 fn group_head(ui: &mut Ui, p: &Palette, group: &Group, open: &mut bool, width: f32) -> bool {
     let (name, summary) = (group_label(group.name), group.summary.as_str());
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width.max(0.0), size::CONTROL_HEIGHT), Sense::click());
@@ -1759,11 +1759,10 @@ fn group_head(ui: &mut Ui, p: &Palette, group: &Group, open: &mut bool, width: f
             left += size::LAMP + size::CONTROL_GAP;
             response = response.on_hover_text(caution.as_str());
         }
-        let room = (rect.right() - left).max(0.0);
-        let mut job = egui::text::LayoutJob::simple_singleline(summary.to_string(), egui::FontId::proportional(typeface::BASE), p.pencil);
-        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-        let galley = ui.painter().layout_job(job);
-        ui.painter().galley(egui::pos2(left, rect.center().y - galley.size().y / 2.0), galley, p.pencil);
+        let at = egui::pos2(left, rect.center().y);
+        if crate::widgets::line_in(ui.painter(), at, rect.right() - left, summary, egui::FontId::proportional(typeface::BASE), p.pencil).elided {
+            response = response.on_hover_text(summary);
+        }
     }
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, *open, name));
     if response.clicked() {
@@ -1843,6 +1842,28 @@ fn fact_row(ui: &mut Ui, p: &Palette, f: &Fact, width: f32) {
 mod tests {
     use super::*;
     use spline_airfoil_designer::geometry::{cut_into_sections_by, Cut, Split, Ties};
+
+    /// The values of a closed group that its head cuts short are whole on
+    /// hover; those that fit say nothing more (review finding 502).
+    #[test]
+    fn a_closed_group_s_values_cut_short_are_whole_on_hover() {
+        use egui_kittest::kittest::Queryable;
+        let summary = "VarPro LM, degree 5, 2 × 10 control points";
+        for (width, cut) in [(160.0, true), (600.0, false)] {
+            let p = Palette::new(true, 0);
+            let group = Group { name: "Curve", summary: summary.into(), facts: vec![], chart: Chart::None, lead: None, caution: None };
+            let mut fonts = false;
+            let mut h = egui_kittest::Harness::new_ui(move |ui| match std::mem::replace(&mut fonts, true) {
+                // (The fonts are there from the next frame on.)
+                false => ui.ctx().set_fonts(crate::fonts::definitions(true)),
+                true => drop(group_head(ui, &p, &group, &mut false, width)),
+            });
+            h.run_steps(2);
+            h.get_by_label("Curve").hover();
+            h.run_steps(60);
+            assert_eq!(h.query_by_label(summary).is_some(), cut, "{width}");
+        }
+    }
 
     /// A place is described beside the nose of the cut its run was fitted
     /// on: a run imported from formats 1 and 2 on an outline whose nose

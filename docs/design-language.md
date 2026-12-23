@@ -2024,6 +2024,10 @@ The design's section 7.7. Every dialog is built from one kit:
   project's in the log's top row) is whole in the first line of its
   tooltip, in the tooltips' own font, what else it says under it
   (`widgets::cut_label`).
+- Any other text painted on one line that is cut to its room with an
+  ellipsis is whole on hover. `widgets::line_in` paints one, and its galley
+  says whether it was cut (`widgets::cut_line` lays it out alone); a cell of
+  the log and the value of a dropdown are cut by `widgets::elided`.
 - Every icon button has a tooltip saying what it does, with its shortcut in
   brackets.
 - A control that is not available or locked keeps a tooltip: why, where a

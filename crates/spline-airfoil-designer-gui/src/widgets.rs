@@ -1986,13 +1986,10 @@ pub fn section_head(ui: &mut Ui, p: &Palette, rect: egui::Rect, title: &str, ope
     ui.painter().text(title_at, egui::Align2::LEFT_CENTER, title, crate::fonts::bold_id(typeface::BASE), p.ink);
     let mut response = response;
     if !*open && !values.is_empty() {
-        let room = (rect.right() - size::INSET - values_from).max(0.0);
+        let room = rect.right() - size::INSET - values_from;
         let font = FontId::proportional(typeface::BASE);
         let shown = if crate::fonts::layout_width(ui, values, &font) <= room { values } else { short };
-        let mut job = egui::text::LayoutJob::simple_singleline(shown.to_string(), font, p.pencil);
-        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-        let galley = ui.painter().layout_job(job);
-        ui.painter().galley(egui::pos2(values_from, middle - galley.size().y / 2.0), galley, p.pencil);
+        line_in(ui.painter(), egui::pos2(values_from, middle), room, shown, font, p.pencil);
         response = response.on_hover_text(values);
     }
     if response.clicked() {
@@ -2631,6 +2628,23 @@ pub fn elided(ui: &Ui, text: &str, font: &FontId, room: f32) -> String {
     cut(lo)
 }
 
+/// `text` on one line, cut with an ellipsis to `room` wide (nothing where
+/// that is below 0). The galley says whether it was cut (`elided`): then
+/// its caller shows it whole on hover.
+pub fn cut_line(painter: &egui::Painter, room: f32, text: &str, font: FontId, color: egui::Color32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
+    painter.layout_job(job)
+}
+
+/// Paints the [`cut_line`] of `text` from `left`, the middle of its left
+/// edge.
+pub fn line_in(painter: &egui::Painter, left: egui::Pos2, room: f32, text: &str, font: FontId, color: egui::Color32) -> std::sync::Arc<egui::Galley> {
+    let galley = cut_line(painter, room, text, font, color);
+    painter.galley(egui::pos2(left.x, left.y - galley.size().y / 2.0), galley.clone(), color);
+    galley
+}
+
 /// `path` cut to `room` wide in `font` from the left at a separator, an
 /// ellipsis before what stays ("…/airfoils/uiuc"): its end tells it from
 /// another. Whole where it fits; where not even its last part does, that
@@ -2943,6 +2957,33 @@ mod tests {
             assert!(crate::fonts::layout_width(ui, &one_more, &font) > whole * 0.6 || one_more == cut, "the most that fit: {cut}");
             assert_eq!(elided(ui, text, &font, 0.0), "…");
         });
+        out.textures_delta.clear();
+    }
+
+    /// A line painted in a room says whether it was cut, stays within the
+    /// room and is centred on the point given; below no room at all it is
+    /// cut, not laid out over what stands beside it.
+    #[test]
+    fn a_line_is_cut_to_its_room_and_says_so() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::fonts::definitions(true));
+        let text = "Keine Anpassung dieser Gruppe";
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let font = FontId::proportional(typeface::BASE);
+            let line = |room: f32| line_in(ui.painter(), egui::pos2(10.0, 50.0), room, text, font.clone(), egui::Color32::BLACK);
+            let whole = line(f32::INFINITY);
+            assert!(!whole.elided);
+            assert!(!line(whole.size().x + 1.0).elided);
+            let cut = line(whole.size().x * 0.6);
+            assert!(cut.elided && cut.size().x <= whole.size().x * 0.6 && cut.rows.len() == 1, "{:?}", cut.size());
+            let none = line(-20.0);
+            assert!(none.elided && none.size().x < whole.size().x * 0.2, "{:?}", none.size());
+        });
+        let lines: Vec<_> = out.shapes.iter().filter_map(|s| if let egui::Shape::Text(t) = &s.shape { Some(t) } else { None }).collect();
+        assert_eq!(lines.len(), 4);
+        for t in lines {
+            assert!((t.pos.x - 10.0).abs() < 1.0 && (t.pos.y + t.galley.size().y / 2.0 - 50.0).abs() < 1.0, "{:?}", t.pos);
+        }
         out.textures_delta.clear();
     }
 
