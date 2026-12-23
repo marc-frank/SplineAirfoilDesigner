@@ -1920,7 +1920,7 @@ The design's section 7.7. Every dialog is built from one kit:
   available.
 - **In a low page.** Where the main window is too low for a dialog inside
   it (the browser's), its body scrolls between its title and its buttons,
-  which stay in view.
+  which stay in view. Tab scrolls the control it goes to into view.
 - **Body.** A sentence that says what happens or is asked (Reading, ink,
   at most 440 wide, about 64 characters a line), then a form (labels 112
   wide in Base ink, then the control column; a note under a control in
