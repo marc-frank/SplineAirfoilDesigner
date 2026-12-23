@@ -20,7 +20,7 @@ use crate::mixing::Mode;
 use crate::runs::{AIRFOIL_COLUMN, RUN_COLUMN};
 use crate::theme::size;
 use crate::test_support::{drop_file, fit_new_naca, leaves, painted_text_shapes, press_right, text_rect, wheel_event};
-use crate::ui_tests::{answer, click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, shot, three_airfoils};
+use crate::ui_tests::{answer, click_at, copied_report, dialogs_in_own_windows, drag, finish, harness, key, naca_airfoils, rects_of, same_points, shot, three_airfoils};
 
 /// What the tests ask of the mix on the sheet.
 impl App {
@@ -3361,8 +3361,15 @@ fn the_mix_is_exported() {
     let dir = tempfile::tempdir().unwrap();
     crate::actions::SAVE_INTO.with(|f| *f.borrow_mut() = Some(dir.path().to_path_buf()));
     let mut h = three_mixed();
+    assert!(h.state_mut().set_mix_weight(0, 0.6));
+    let (number, _) = stored(&mut h);
+    // What each file must hold: the curves of the mix the project stores,
+    // which are not those of the fit Fitting holds.
+    let mix = h.state().projects.run(number).unwrap().shown_result().into_owned();
+    let mixed = mix.curves();
+    assert!(!same_points(&mix.section_control_points, &h.state().fit().unwrap().section_control_points));
     let name = h.state().mix_name();
-    let title = format!("{name}: mix of naca2412 0.333, naca0012 0.333, naca4415 0.333");
+    let title = format!("{name}: mix of naca2412 0.600, naca0012 0.200, naca4415 0.200");
     let stem = spline_airfoil_designer::formatting::file_stem(&name, "mix");
     h.state_mut().save_airfoil(41);
     let dat = dir.path().join(format!("{stem}_mix.dat"));
@@ -3370,6 +3377,10 @@ fn the_mix_is_exported() {
     let parsed = spline_airfoil_designer::io::parse_airfoil_text(&std::fs::read_to_string(&dat).unwrap(), None).unwrap();
     assert_eq!(parsed.name.as_deref(), Some(title.as_str()));
     assert_eq!(parsed.read_points.len(), 81);
+    for q in &parsed.read_points {
+        let off = mixed.iter().map(|c| spline_airfoil_designer::bspline_varpro::diagnostics::project(&[*q], c)[0].1).fold(f64::INFINITY, f64::min);
+        assert!(off < 1e-6, "{q:?} is {off} off the mix");
+    }
     h.state_mut().on_save_spline();
     let degree = h.state_mut().current_mix().unwrap().unwrap().fit.degree;
     // Named as Fitting names the run it would be.
@@ -3379,10 +3390,26 @@ fn the_mix_is_exported() {
     let read = spline_airfoil_designer::io::parse_spline_data(&spline).unwrap_or_else(|e| panic!("{e:?}: {}", h.state().status));
     assert_eq!((read.name.as_str(), read.degree), (title.as_str(), Some(degree)));
     assert_eq!(read.continuity, Some(vec!["C3".to_string()]), "the mix of C3 fits is C3");
-    let choice = crate::dialogs::CadChoice { format: 2, units: "mm", scale: 100.0, merge: false, close_te: false };
-    h.state_mut().export_cad(choice);
-    let dxf = dir.path().join(format!("{stem}_mix.dxf"));
-    assert!(std::fs::read_to_string(&dxf).unwrap().contains("SPLINE"));
+    assert!(same_points(&read.control_points, &mix.section_control_points), "{:?}", read.control_points);
+    let (knots, own) = (read.knots.unwrap(), mixed.iter().map(|c| &c.knots).collect::<Vec<_>>());
+    assert!(knots.len() == own.len() && knots.iter().zip(own).all(|(a, b)| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-10)), "{knots:?}");
+    // STEP, IGES and DXF: the text Export CAD makes of the stored mix.
+    let airfoil = h.state_mut().mix_export().unwrap().1;
+    for (format, (_, _, suffix)) in crate::dialogs::CAD_FORMATS.iter().enumerate() {
+        let choice = || crate::dialogs::CadChoice { format, units: "mm", scale: 100.0, merge: false, close_te: false };
+        let path = dir.path().join(format!("{stem}_mix{suffix}"));
+        let text = || crate::actions::cad_text(&mix, &airfoil, &choice(), &path).unwrap();
+        // STEP and IGES say the second they were written in: again where a
+        // second ended meanwhile.
+        loop {
+            let before = text();
+            h.state_mut().export_cad(choice());
+            if text() == before {
+                assert!(std::fs::read_to_string(&path).unwrap() == before, "{suffix}: {}", h.state().status);
+                break;
+            }
+        }
+    }
     // Ctrl+E asks how to export the mix.
     key(&mut h, egui::Key::E, egui::Modifiers::COMMAND);
     h.run_steps(2);
