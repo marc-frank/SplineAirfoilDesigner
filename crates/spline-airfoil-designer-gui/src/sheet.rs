@@ -570,7 +570,6 @@ impl App {
             self.set_sheet_tab(TAB_PROFILE);
             ui.ctx().request_repaint();
         }
-        ui.painter().hline(trace.x_range(), trace.top() + 0.5, egui::Stroke::new(1.0, p.rule));
     }
 
     /// The trace in `rect` under the legend strip, of either view, in a
