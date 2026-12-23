@@ -291,7 +291,8 @@ impl Stations {
 
 /// The stations of the points of a polyline (the data before there is a
 /// curve) by the same blend: the arc along it, and the turning at each
-/// point as it is passed.
+/// point, half of it on the way there and half on the way on, so that the
+/// polyline listed from its other end has the same places.
 pub fn polyline_stations(points: &[Vec2]) -> Vec<f64> {
     let n = points.len();
     if n < 2 {
@@ -299,16 +300,19 @@ pub fn polyline_stations(points: &[Vec2]) -> Vec<f64> {
     }
     let mut arc = vec![0.0; n];
     let mut turn = vec![0.0; n];
+    let mut before = 0.0;
     for i in 1..n {
         arc[i] = arc[i - 1] + (points[i] - points[i - 1]).norm();
-        turn[i] = turn[i - 1];
+        let mut half = 0.0;
         if i + 1 < n {
             let (a, b) = (points[i] - points[i - 1], points[i + 1] - points[i]);
             let angle = cross(a, b).atan2(a.dot(&b)).abs();
             if angle.is_finite() {
-                turn[i] += angle;
+                half = angle / 2.0;
             }
         }
+        turn[i] = turn[i - 1] + before + half;
+        before = half;
     }
     let (arc_total, turn_total) = (arc[n - 1], turn[n - 1]);
     if arc_total <= 0.0 {
@@ -779,5 +783,25 @@ mod tests {
         assert!((zero - (feet.foot[3] + (feet.foot[4] - feet.foot[3]) * 0.25)).norm() < 1e-12);
         assert_eq!(outside[0].len(), 5);
         assert_eq!(inside[0].len(), 6);
+    }
+
+    /// The stations of a polyline do not depend on the end it is listed
+    /// from: reversed, they are mirrored, also at a sharp corner (review
+    /// finding 303).
+    #[test]
+    fn a_reversed_polyline_has_mirrored_stations() {
+        let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(41);
+        let wedge: Vec<Vec2> = [(1.0, 0.0), (0.4, 0.1), (0.0, 0.1), (0.0, 0.0), (0.7, -0.02), (1.0, 0.0)].iter().map(|&(x, y)| Vec2::new(x, y)).collect();
+        for points in [&naca, &wedge] {
+            let back: Vec<Vec2> = points.iter().rev().copied().collect();
+            let (there, back) = (polyline_stations(points), polyline_stations(&back));
+            assert_eq!((there[0], there[there.len() - 1]), (0.0, 1.0));
+            assert!(there.windows(2).all(|w| w[0] < w[1]), "{there:?}");
+            for (s, r) in there.iter().zip(back.iter().rev()) {
+                assert!((s + r - 1.0).abs() < 1e-12, "{s} {r}");
+            }
+        }
+        // The nose of a symmetric outline is in the middle.
+        assert!((polyline_stations(&naca)[40] - 0.5).abs() < 1e-12);
     }
 }
