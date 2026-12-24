@@ -121,12 +121,12 @@ Toolchain setup, ignored tests, packaging and the browser build are covered in [
 The app was written with AI coding tools (GitHub Copilot, Cursor, Codex and Claude Code); the git history goes back to the first experiments and names the agent and model of each commit where they are recorded. The chart below shows this project's share of what was really paid - each subscription's fee divided over the use made of it in each week, plus usage charges on top of the plans - rather than API list prices.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/marc-frank/SplineAirfoilDesigner/main/docs/media/cost-dark.png">
-  <img alt="Chart of the running total of AI coding tool costs across 1,267 prompts from 28 February 2025 to 24 December 2026, plotting one point per prompt colored by tool and reaching €367 in total (VAT included: Copilot €71, Cursor €39, Codex €14 and Claude Code €243, rounded)" src="https://raw.githubusercontent.com/marc-frank/SplineAirfoilDesigner/main/docs/media/cost-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/marc-frank/SplineAirfoilDesigner/readme-cost/cost-dark.png">
+  <img alt="Chart of the running total of AI tool costs since 28 February 2025 (VAT included): one point per prompt colored by tool, with the horizontal axis counting prompts so months with many prompts are wider" src="https://raw.githubusercontent.com/marc-frank/SplineAirfoilDesigner/readme-cost/cost-light.png">
 </picture>
 
 <p align="center">
-  <em>Running total of AI tool costs across 1,267 prompts from 28 February 2025 to 24 December 2026 (€367 total, VAT included; per-tool totals rounded): one point per prompt colored by tool, with the horizontal axis counting prompts so months with many prompts are wider.</em>
+  <em>Running total of AI tool costs since 28 February 2025 (VAT included): one point per prompt colored by tool, with the horizontal axis counting prompts so months with many prompts are wider. The chart is redrawn as the work goes on.</em>
 </p>
 
 ## License
