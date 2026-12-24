@@ -599,7 +599,7 @@ mod tests {
     /// meanwhile, as in a Bezier search.
     #[test]
     fn updates_without_curves_hold_the_last_curves_with_their_degree() {
-        let coords = bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(40);
+        let coords = bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(40);
         let airfoil = AirfoilData::new(coords, 1, "naca2412", "NACA 2412", 6).unwrap();
         let config = SplineConfig { degree: 3, num_control_points: 4, num_sections: 1, bezier: true, ..SplineConfig::default() };
         let options = OptimizationConfig { tolerance: Some(5e-4), ..Default::default() };
@@ -674,7 +674,7 @@ mod tests {
                 self.1.len() >= self.0
             }
         }
-        let coords = bspline_varpro::airfoil::Naca4::new("4424", true).unwrap().points(18);
+        let coords = bspline_varpro::airfoil::Naca::new("4424", true).unwrap().points(18);
         let airfoil = AirfoilData::new(coords, 2, "naca4424", "NACA 4424", 6).unwrap();
         let config = SplineConfig { num_control_points: 9, ..SplineConfig::default() };
         let options = OptimizationConfig { smoothing_weight: 0.0, ..Default::default() };
@@ -729,7 +729,7 @@ mod tests {
     #[test]
     fn a_stopped_search_is_rebuilt_from_its_updates() {
         use crate::optimize::stopped_search;
-        let coords = bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(40);
+        let coords = bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(40);
         let airfoil = AirfoilData::new(coords, 1, "naca2412", "NACA 2412", 6).unwrap();
         let bezier = SplineConfig { degree: 3, num_control_points: 4, num_sections: 1, bezier: true, ..SplineConfig::default() };
         let bspline = SplineConfig { num_control_points: 14, num_sections: 1, ..SplineConfig::default() };
@@ -805,7 +805,7 @@ mod tests {
 
     #[test]
     fn a_fit_crosses_to_the_worker_and_back_exactly() {
-        let coords = bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(40);
+        let coords = bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(40);
         let airfoil = AirfoilData::new(coords, 2, "naca2412", "NACA 2412", 6).unwrap();
         let config = SplineConfig { junction_continuity: vec![Junction::G2], ..SplineConfig::default() };
         let options = OptimizationConfig { tolerance: Some(1e-4), smoothing_weight: 0.1 + 0.2, ..Default::default() };

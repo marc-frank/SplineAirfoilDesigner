@@ -9,7 +9,7 @@ use crate::theme::size;
 use crate::mixing_tests::{texts_in, tooltips_at};
 use crate::test_support::{judge_by, leaves, painted_text_shapes, text_rect, wheel_event_holding};
 use crate::ui_tests::{click_at, double_click_at, finish, harness, harness_of, hover_at, key, shot, small_project, sweep_counts, tap};
-use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
+use spline_airfoil_designer::bspline_varpro::airfoil::Naca;
 use spline_airfoil_designer::geometry::Outline;
 use spline_airfoil_designer::Vec2;
 
@@ -430,7 +430,7 @@ fn the_shape_chart_glides_as_it_is_zoomed() {
 #[test]
 fn the_last_grid_line_of_a_framed_chart_has_its_number() {
     let mut h = harness();
-    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
     let lines: String = naca.iter().map(|q| format!("{:.4} {:.4}\n", 285.5 * q.x, 285.5 * q.y)).collect();
     h.state_mut().paste_text(&format!("mm\n{lines}"));
     h.run_steps(4);
@@ -456,7 +456,7 @@ fn show_points(h: &mut Harness<'static, App>, name: &str, points: Vec<Vec2>) {
 
 /// The points of a NACA section of 41 points a side.
 fn naca(code: &str) -> Vec<Vec2> {
-    Naca4::new(code, true).unwrap().points(41)
+    Naca::new(code, true).unwrap().points(41)
 }
 
 /// Whether every data point of the profile is inside its plot area.
@@ -700,7 +700,7 @@ fn a_low_chart_keeps_its_x_axis_in_its_box() {
     assert!(at.bottom() <= profile.bottom(), "{at:?} in {profile:?}");
     // The preview of a file with mistakes: a point far off the outline.
     let mut h = harness_of(880.0, 420.0);
-    let mut lines: Vec<String> = Naca4::new("2412", true).unwrap().points(41).iter().map(|q| format!("{:.6} {:.6}", q.x, q.y)).collect();
+    let mut lines: Vec<String> = Naca::new("2412", true).unwrap().points(41).iter().map(|q| format!("{:.6} {:.6}", q.x, q.y)).collect();
     lines.insert(20, "0.500000 0.900000".into());
     h.state_mut().paste_text(&format!("bump\n{}", lines.join("\n")));
     h.run_steps(4);

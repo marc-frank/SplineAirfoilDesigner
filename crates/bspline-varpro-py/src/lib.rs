@@ -460,13 +460,13 @@ fn read_airfoil<'py>(py: Python<'py>, path: PathBuf, normalize: bool, align: boo
     Ok((parsed.name, point_array(py, &points)?, precision))
 }
 
-/// Selig-ordered points of a NACA 4-digit section, `n_per_side` per side
+/// Selig-ordered points of a NACA 4-digit or 5-digit section, `n_per_side` per side
 /// with cosine spacing; `closed_te` gives a sharp trailing edge.
 #[pyfunction]
 #[pyo3(signature = (code, n_per_side = 81, closed_te = true))]
-fn naca4<'py>(py: Python<'py>, code: &str, n_per_side: usize, closed_te: bool) -> PyResult<Bound<'py, PyAny>> {
-    let naca = airfoil::Naca4::new(code, closed_te).map_err(value_error)?;
-    point_array(py, &naca.points(n_per_side))
+fn naca<'py>(py: Python<'py>, code: &str, n_per_side: usize, closed_te: bool) -> PyResult<Bound<'py, PyAny>> {
+    let section = airfoil::Naca::new(code, closed_te).map_err(value_error)?;
+    point_array(py, &section.points(n_per_side))
 }
 
 /// Splits Selig-ordered points into `count` sections that share their
@@ -835,7 +835,9 @@ fn bspline_varpro(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", varpro::VERSION)?;
     m.add_class::<Fit>()?;
     m.add_function(wrap_pyfunction!(read_airfoil, m)?)?;
-    m.add_function(wrap_pyfunction!(naca4, m)?)?;
+    m.add_function(wrap_pyfunction!(naca, m)?)?;
+    // Its name while it knew the 4-digit series alone.
+    m.add("naca4", m.getattr("naca")?)?;
     m.add_function(wrap_pyfunction!(split_sections, m)?)?;
     m.add_function(wrap_pyfunction!(corners, m)?)?;
     m.add_function(wrap_pyfunction!(split_at_corners, m)?)?;

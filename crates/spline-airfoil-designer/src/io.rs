@@ -1484,7 +1484,7 @@ mod tests {
     #[test]
     fn a_checked_box_places_the_chord_exactly() {
         for code in ["0012", "2412", "4415", "4424", "6418"] {
-            let unit = bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(61);
+            let unit = bspline_varpro::airfoil::Naca::new(code, true).unwrap().points(61);
             let map = |f: &dyn Fn(Vec2) -> Vec2| unit.iter().map(|&q| f(q)).collect::<Vec<_>>();
             let (sin, cos) = 0.3f64.sin_cos();
             let cases = [

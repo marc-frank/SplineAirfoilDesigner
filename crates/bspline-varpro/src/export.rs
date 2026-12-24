@@ -732,7 +732,7 @@ mod tests {
     /// curve again.)
     #[test]
     fn merging_moves_only_the_control_points_beside_a_junction() {
-        let points = crate::airfoil::Naca4::new("2412", true).unwrap().points(61);
+        let points = crate::airfoil::Naca::new("2412", true).unwrap().points(61);
         let sections = [points[..31].to_vec(), points[30..61].to_vec(), points[60..91].to_vec(), points[90..].to_vec()];
         for (junction, left) in [(crate::Junction::C3, 2), (crate::Junction::G1, 4)] {
             let chain = crate::ChainOptions { continuity: crate::Continuity::All(junction), ..Default::default() };

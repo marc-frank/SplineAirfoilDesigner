@@ -157,7 +157,7 @@ fn null_space(h: DMatrix<f64>, c: &DMatrix<f64>) -> Method {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::airfoil::Naca4;
+    use crate::airfoil::Naca;
     use crate::basis::{energy_rows, SparseRows};
     use crate::chain::{initial_chain_parameters, locate};
     use crate::constraints::{ChainConstraints, Junction};
@@ -168,7 +168,7 @@ mod tests {
     /// (its ridge 1e-12 included), the junction's constraint rows with
     /// their values, and the right-hand side.
     fn nose_g3(n: usize, smoothing: f64) -> (DMatrix<f64>, DMatrix<f64>, DMatrix<f64>, DMatrix<f64>) {
-        let points: Vec<Vec2> = Naca4::new("2412", true).unwrap().rounded(81, 6);
+        let points: Vec<Vec2> = Naca::new("2412", true).unwrap().rounded(81, 6);
         let sections = vec![points[..=80].to_vec(), points[80..].to_vec()];
         let knots: Vec<Vec<f64>> = sections.iter().map(|_| open_uniform_knots(5, n).unwrap()).collect();
         let junctions = vec![Junction::new(3, true).unwrap()];
@@ -248,7 +248,7 @@ mod tests {
     /// a fairing: the control points that no point reaches have zero rows
     /// and columns in `A`, so the system is singular.
     fn degree_one(per_side: usize, cuts: &[usize], n: usize, fixed: bool, shift: Vec2, reversed: bool) -> [DMatrix<f64>; 4] {
-        let mut points: Vec<Vec2> = Naca4::new("2412", true).unwrap().rounded(per_side, 6).iter().map(|p| p + shift).collect();
+        let mut points: Vec<Vec2> = Naca::new("2412", true).unwrap().rounded(per_side, 6).iter().map(|p| p + shift).collect();
         if reversed {
             points.reverse();
         }

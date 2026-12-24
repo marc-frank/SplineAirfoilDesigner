@@ -770,7 +770,8 @@ fn the_empty_log_says_what_is_being_fitted() {
     assert!(h.query_by_label_contains("Fit the airfoil (Ctrl+Enter).").is_some());
     assert!(h.query_by_label_contains("pick a run").is_none(), "no run to pick");
     h.state_mut().live_mode = crate::job::LiveMode::Detailed;
-    // naca0012 is on the sheet, naca2412 fitted first.
+    // naca0012 is on the sheet, naca2412 fitted first, as the log has them.
+    h.state_mut().explorer.grid.sort = (crate::runs::RUN_COLUMN, true);
     assert_eq!(h.state().projects.current, Some(ids[1]));
     h.state_mut().fit_airfoils(false);
     h.run_steps(2);

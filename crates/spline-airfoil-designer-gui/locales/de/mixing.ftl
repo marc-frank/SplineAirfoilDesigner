@@ -79,7 +79,7 @@ mixing-status-failed = Die Mischung wurde nicht hinzugefügt: { $error }
 ## Der Name der Mischung, sein Feld in der Spalte und die Titelzeile des Blatts
 
 mixing-label-name = Name
-mixing-name-tip = Der Name der Mischung: aus den Namen ihrer Profile nach Gewicht gemischt, bis ein eigener eingegeben wird; ein geleertes Feld mischt ihn wieder
+mixing-name-tip = Name der Mischung: { $app } mit maximaler Dicke, Dickenrücklage, maximaler Wölbung und Wölbungsrücklage in % der Profiltiefe, bis ein eigener eingegeben wird; Leeren benennt sie wieder nach ihrer Form
 mixing-title-empty = Neue Mischung
 # Woraus die Mischung besteht, der Tooltip des Titels: ihre Teile durch Kommas getrennt („NACA 2412 0,600, NACA 0012 0,400“).
 mixing-composition-part = { $name } { $weight }

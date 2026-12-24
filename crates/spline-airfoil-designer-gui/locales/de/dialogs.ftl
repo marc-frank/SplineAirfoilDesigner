@@ -166,18 +166,24 @@ dialogs-naca-title = Neues NACA-Profil
 dialogs-naca-create = NACA { $code } erstellen
 dialogs-naca-create-airfoil = NACA-Profil erstellen
 dialogs-naca-digits = Ziffern
-dialogs-naca-digits-tip = Vier Ziffern: maximale Wölbung (% der Profiltiefe), Wölbungsrücklage (Zehntel der Profiltiefe) und Dicke (% der Profiltiefe). Beispiel: 2412 hat 2 % Wölbung bei 40 % der Profiltiefe und 12 % Dicke; 0012 ist symmetrisch.
+dialogs-naca-digits-tip =
+    Vier Ziffern (etwa 2412): maximale Wölbung (% der Profiltiefe), Wölbungsrücklage (Schritte von 10 %) und Dicke (% der Profiltiefe).
+    Fünf Ziffern (etwa 23012): Entwurfsauftriebsbeiwert (Schritte von { $lift }), Wölbungsrücklage (Schritte von 5 %), 0 einfach oder 1 mit S-Schlag, und Dicke (% der Profiltiefe).
 dialogs-trailing-edge = Hinterkante
 dialogs-naca-closed = Geschlossen
 dialogs-naca-open = Offen
-dialogs-naca-why = Vier Ziffern eingeben, etwa 2412 oder 0012
-dialogs-naca-type-digits = Die Ziffern sind die Wölbung, ihre Rücklage und die Dicke.
+dialogs-naca-why = Vier oder fünf Ziffern eingeben, etwa 2412 oder 23012
+dialogs-naca-type-digits = Vier oder fünf Ziffern legen Skelettlinie und Dicke fest.
 dialogs-naca-flat = NACA { $code }: keine Dicke und keine Wölbung, eine gerade Linie entlang der Sehne.
 dialogs-naca-camber-line = NACA { $code }: keine Dicke, nur die Skelettlinie mit { $camber } % Wölbung bei { $position } % der Profiltiefe.
 dialogs-naca-symmetric = NACA { $code }: symmetrisch, { $thickness } % Dicke.
 dialogs-naca-symmetric-position = NACA { $code }: symmetrisch, { $thickness } % Dicke. Ohne Wölbung hat die zweite Ziffer keine Wirkung.
 dialogs-naca-symmetric-camber = NACA { $code }: symmetrisch, { $thickness } % Dicke. Für { $camber } % Wölbung muss die zweite Ziffer 1 bis 9 sein.
 dialogs-naca-cambered = NACA { $code }: { $camber } % Wölbung bei { $position } % der Profiltiefe, { $thickness } % Dicke.
+# Fünf Ziffern: $lift der Entwurfsauftriebsbeiwert („0,3“).
+dialogs-naca-lift = NACA { $code }: Entwurfsauftriebsbeiwert { $lift }, Wölbung bei { $position } %, { $thickness } % Dicke.
+dialogs-naca-lift-reflexed = NACA { $code }: Entwurfsauftriebsbeiwert { $lift }, S-Schlag, Wölbung bei { $position } %, { $thickness } % Dicke.
+dialogs-naca-lift-line = NACA { $code }: keine Dicke, Skelettlinie, Auftriebsbeiwert { $lift }, Wölbung bei { $position } %.
 
 ## CAD exportieren
 

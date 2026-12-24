@@ -2249,7 +2249,7 @@ mod tests {
     /// finding 456).
     #[test]
     fn a_nose_between_two_points_is_in_the_middle_of_the_axis() {
-        let mut data = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(15);
+        let mut data = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("0012", true).unwrap().points(15);
         data.remove(14);
         let upper: Vec<Vec2> = [(1.0, 0.0), (0.6, 0.06), (0.1, 0.07), (0.0, 0.04), (0.0, 0.0)].iter().map(|&(x, y)| Vec2::new(x, y)).collect();
         let lower: Vec<Vec2> = upper.iter().rev().map(|q| Vec2::new(q.x, -q.y)).collect();
@@ -2358,7 +2358,7 @@ mod tests {
     /// are along the true chord, not x.
     #[test]
     fn the_nose_is_at_x_over_c_0_on_a_cambered_section() {
-        let data = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("4424", true).unwrap().points(61);
+        let data = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("4424", true).unwrap().points(61);
         let Ok(Place::Point(i)) = spline_airfoil_designer::geometry::leading_edge(&data) else { panic!("a nose point") };
         assert!(data[i].norm() > 5e-3, "{:?}", data[i]);
         let mut plot = MainPlot::default();
@@ -2375,7 +2375,7 @@ mod tests {
     /// whichever end the points are listed from: the axis has its "0" there.
     #[test]
     fn a_nose_between_two_points_is_halfway_in_both_listings() {
-        let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(41);
+        let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("0012", true).unwrap().points(41);
         points.remove(40);
         // A symmetric curve of two sections that meet on the axis.
         let side = |s: f64| [(0.0, 0.0), (0.0, 0.03), (0.1, 0.07), (0.45, 0.07), (0.75, 0.03), (1.0, 0.0)].map(|(x, y)| Vec2::new(x, s * y)).to_vec();

@@ -159,8 +159,8 @@ pub struct Mix {
     /// from the project, the weights settled) taken into the current step
     /// quietly.
     history: History<Snapshot>,
-    /// The name the user typed for the mix; empty, the name blended from
-    /// its airfoils' names ([`Mix::full_name`]). Typed, it is a step of the
+    /// The name the user typed for the mix; empty, the one it has by its
+    /// shape ([`Mix::full_name`]). Typed, it is a step of the
     /// history once the field lets go of the keys ([`Mix::take_name`]).
     pub name: String,
     /// Which mix it is (a step's `named`), and how many there were.
@@ -497,12 +497,10 @@ fn same_unnumbered(a: &str, b: &str) -> bool {
     unnumbered(a) == unnumbered(b)
 }
 
-/// The name the names of a stored mix's `sources` blend into by their
-/// weights ([`core::blend_name`]).
-fn blended(sources: &[MixSource]) -> String {
-    let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
-    let weights: Vec<f64> = sources.iter().map(|s| s.weight).collect();
-    core::blend_name(&names, &weights)
+/// The name stored mix `run` has by its shape ([`core::shape_name`]); empty
+/// where its curve is no airfoil.
+fn run_shape_name(run: &Run) -> String {
+    airfoil_shape(&run.result.curves()).as_ref().map(core::shape_name).unwrap_or_default()
 }
 
 /// The places of `chosen` among a stored mix's `sources`
@@ -783,49 +781,43 @@ impl Mix {
         self.live.as_ref().and_then(|l| l.mix.as_ref().ok())
     }
 
-    /// The name the mix's airfoils blend into by their weights
-    /// ([`core::blend_name`]): empty without an airfoil mixed.
-    pub fn blended_name(&self, projects: &Projects) -> String {
-        let mixed = self.weights(projects);
-        let names: Vec<&str> = mixed.iter().map(|m| self.chosen[m.0].name.as_str()).collect();
-        let weights: Vec<f64> = mixed.iter().map(|m| m.2).collect();
-        core::blend_name(&names, &weights)
+    /// The name the mix has by its shape ([`core::shape_name`]): empty
+    /// where there is none.
+    pub fn shape_name(&mut self, projects: &Projects) -> String {
+        let shape = self.mixed(projects).and_then(Result::ok).and_then(|m| m.facts.shape.maxima);
+        shape.as_ref().map(core::shape_name).unwrap_or_default()
     }
 
     /// The name the mix has of itself: the one the user typed, else the one
-    /// its airfoils' names blend into by their weights; "New mix" without
-    /// either.
-    fn base_name(&self, projects: &Projects) -> String {
-        self.typed_or(|| self.blended_name(projects))
+    /// it has by its shape; "New mix" without either.
+    fn base_name(&mut self, projects: &Projects) -> String {
+        let by_shape = self.shape_name(projects);
+        self.typed_or(by_shape)
     }
 
     /// The name stored mix `run` has of itself: the one the user typed,
-    /// else the one the names of its sources blend into by their weights
-    /// as stored. Of a mix on the sheet that is its run, that is
-    /// [`Self::base_name`].
+    /// else the one it has by its shape as stored. Of a mix on the sheet
+    /// that is its run, that is [`Self::base_name`].
     fn run_base_name(&self, run: &Run) -> String {
-        self.typed_or(|| blended(run.sources().unwrap_or_default()))
+        self.typed_or(run_shape_name(run))
     }
 
-    /// The one the user typed, else `blended`; "New mix" without either.
-    fn typed_or(&self, blended: impl FnOnce() -> String) -> String {
-        let typed = self.name.trim();
-        if !typed.is_empty() {
-            return typed.to_string();
-        }
-        let blended = blended();
-        if blended.is_empty() {
-            i18n::t("mixing-title-empty")
-        } else {
-            blended
+    /// The one the user typed, else `by_shape`; "New mix" without either.
+    fn typed_or(&self, by_shape: String) -> String {
+        match self.name.trim() {
+            "" if by_shape.is_empty() => i18n::t("mixing-title-empty"),
+            "" => by_shape,
+            typed => typed.to_string(),
         }
     }
 
     /// The name of the mix as the project has it, or would: numbered where
-    /// another airfoil has its name.
-    pub fn full_name(&self, projects: &Projects) -> String {
-        match self.entry {
-            Some(entry) if self.active(projects).len() >= 2 => self.entry_name(projects, entry.airfoil),
+    /// another airfoil has its name. A stored mix that cannot be made of
+    /// what is left of it keeps the one it has.
+    pub fn full_name(&mut self, projects: &Projects) -> String {
+        let entry = self.entry;
+        match entry {
+            Some(entry) if self.why_none(projects).is_none() => self.entry_name(projects, entry.airfoil),
             Some(entry) => projects.airfoil_name(entry.airfoil).to_string(),
             None => self.base_name(projects),
         }
@@ -883,19 +875,20 @@ impl Mix {
 
     /// A name no airfoil of the project but `except` has: the mix's own
     /// ([`Self::base_name`]), else it numbered ("... (2)").
-    fn free_base_name(&self, projects: &Projects, except: Option<AirfoilKey>) -> String {
+    fn free_base_name(&mut self, projects: &Projects, except: Option<AirfoilKey>) -> String {
         free_name(projects, &self.base_name(projects), except)
     }
 
-    /// The name the stored mix of `airfoil` is updated under. A blended
-    /// name keeps the number it has, also where the name without it is free
-    /// again.
-    fn entry_name(&self, projects: &Projects, airfoil: AirfoilKey) -> String {
-        self.entry_name_of(projects, airfoil, &self.base_name(projects))
+    /// The name the stored mix of `airfoil` is updated under. A name by
+    /// the shape keeps the number it has, also where the name without it is
+    /// free again.
+    fn entry_name(&mut self, projects: &Projects, airfoil: AirfoilKey) -> String {
+        let base = self.base_name(projects);
+        self.entry_name_of(projects, airfoil, &base)
     }
 
     /// [`Self::entry_name_of`] of a mix whose own name is `base`. The name
-    /// it has stays where it is that one, or, blended, that one but for the
+    /// it has stays where it is that one, or, not typed, that one but for the
     /// number: also where another airfoil has got it since.
     fn entry_name_of(&self, projects: &Projects, airfoil: AirfoilKey, base: &str) -> String {
         let now = projects.airfoil_name(airfoil);
@@ -978,8 +971,7 @@ impl Mix {
     /// points, weights, other locks, the fits it names and its date as they
     /// are. Both are the run's own, whatever the sheet shows (another
     /// group, what the project changed under it, no mix): an emptied name
-    /// is the one the run's sources blend into by their weights as stored,
-    /// numbered as [`Self::entry_name_of`] numbers it, and a weight is
+    /// is the one the run has by its shape as stored, numbered as [`Self::entry_name_of`] numbers it, and a weight is
     /// locked only where at least two of the run's weights stay unlocked
     /// ([`radar::set_locked`]). None where that is what the project holds
     /// (a lock of an airfoil the run does not name, or that its weights
@@ -1029,7 +1021,10 @@ impl Mix {
         let made = match labelled {
             Some(made) => Ok(made),
             None => {
-                let name = entry.map_or_else(|| self.free_base_name(work.projects, None), |e| self.entry_name(work.projects, e.airfoil));
+                let name = match entry {
+                    Some(e) => self.entry_name(work.projects, e.airfoil),
+                    None => self.free_base_name(work.projects, None),
+                };
                 self.to_store(work.projects, &name)
             }
         };
@@ -1198,10 +1193,9 @@ impl Mix {
         self.entry = Some(Entry { run: number, airfoil: run.airfoil });
         self.index = None;
         self.refresh(projects);
-        // A name blended of the sources as stored goes on blending; another
-        // is the user's.
+        // A name by the shape goes on following it; another is the user's.
         let name = projects.airfoil_name(run.airfoil);
-        if !same_unnumbered(&blended(sources), name) {
+        if !same_unnumbered(&run_shape_name(&run), name) {
             self.name = name.to_string();
         }
     }
@@ -1339,7 +1333,7 @@ impl Mix {
         self.entry.is_none() && self.chosen.is_empty() && self.missing.is_empty()
     }
 
-    /// Puts an empty draft on the sheet, its name blended again; the group
+    /// Puts an empty draft on the sheet, its name by its shape again; the group
     /// stays.
     fn empty(&mut self) {
         let m = self;
@@ -1933,12 +1927,12 @@ mod tests {
     /// A project of the NACA airfoils `codes`, each with a fit of every
     /// degree of `degrees` (runs numbered in that order).
     fn project(codes: &[&str], degrees: &[usize]) -> Projects {
-        use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
+        use spline_airfoil_designer::bspline_varpro::airfoil::Naca;
         use spline_airfoil_designer::models::{OptimizationConfig, SplineConfig};
         use spline_airfoil_designer::optimize::{run_optimization, Unmonitored};
         let mut file = spline_airfoil_designer::project::ProjectFile::default();
         for code in codes {
-            let data = AirfoilData::new(Naca4::new(code, true).unwrap().points(41), 2, "", code, 6).unwrap();
+            let data = AirfoilData::new(Naca::new(code, true).unwrap().points(41), 2, "", code, 6).unwrap();
             for &degree in degrees {
                 let config = SplineConfig { degree, num_control_points: 8, continuity: Junction::G2, ..SplineConfig::default() };
                 let fit = run_optimization(&config, &OptimizationConfig::default(), &data, &mut Unmonitored).unwrap().fit_result(0.0);

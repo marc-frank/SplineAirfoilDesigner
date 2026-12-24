@@ -704,7 +704,7 @@ mod tests {
     /// take an eighth.
     #[test]
     fn a_search_the_limit_stops_names_it() {
-        let points: Vec<Vec2> = crate::airfoil::Naca4::new("0012", true).unwrap().rounded(61, 6);
+        let points: Vec<Vec2> = crate::airfoil::Naca::new("0012", true).unwrap().rounded(61, 6);
         let g3 = crate::Continuity::All(crate::Junction { order: 3, geometric: true });
         for (sections, continuity, knot_placement, tolerance, limited) in [
             (vec![points.clone()], crate::Continuity::Each(vec![]), KnotPlacement::Free, 1e-4, "section 1: 8 of at most 7"),
@@ -729,7 +729,7 @@ mod tests {
 
     /// A NACA 4-digit outline, its points rounded to 1e-6, cut at the nose.
     fn naca(code: &str, per_side: usize) -> Vec<Vec<Vec2>> {
-        let points = crate::airfoil::Naca4::new(code, true).unwrap().rounded(per_side, 6);
+        let points = crate::airfoil::Naca::new(code, true).unwrap().rounded(per_side, 6);
         vec![points[..per_side].to_vec(), points[per_side - 1..].to_vec()]
     }
 
@@ -967,7 +967,7 @@ mod tests {
 
     #[test]
     fn the_search_adds_one_control_point_a_round_whatever_the_tolerance() {
-        let points = crate::airfoil::Naca4::new("2412", true).unwrap().points(60);
+        let points = crate::airfoil::Naca::new("2412", true).unwrap().points(60);
         let options = ToleranceOptions { knot_placement: KnotPlacement::Uniform, ..Default::default() };
         let mut ends = Vec::new();
         for tolerance in [1e-3, 3e-4, 1e-4] {

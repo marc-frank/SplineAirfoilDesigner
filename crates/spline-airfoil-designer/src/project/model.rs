@@ -835,7 +835,7 @@ pub(crate) mod tests {
 
     /// A NACA 0012 of 21 points, 11 a side.
     pub(crate) fn naca0012() -> Outline {
-        let points = bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(11);
+        let points = bspline_varpro::airfoil::Naca::new("0012", true).unwrap().points(11);
         Outline { coordinates: points, filename: "naca0012".into(), name: "NACA 0012".into(), precision: 6 }
     }
 
@@ -1152,7 +1152,7 @@ pub(crate) mod tests {
         use crate::optimize::{run_optimization, Unmonitored};
         let round = |v: f64, d: i32| (v * 10f64.powi(d)).round_ties_even() / 10f64.powi(d);
         let (sin, cos) = 0.2f64.sin_cos();
-        let unit = bspline_varpro::airfoil::Naca4::new("4415", true).unwrap().points(41);
+        let unit = bspline_varpro::airfoil::Naca::new("4415", true).unwrap().points(41);
         let mm: Vec<Vec2> = unit
             .iter()
             .map(|q| Vec2::new(40.0, -12.0) + 250.0 * Vec2::new(cos * q.x - sin * q.y, sin * q.x + cos * q.y))
@@ -1292,7 +1292,7 @@ pub(crate) mod tests {
     fn an_aligned_fit_is_the_fit_of_aligned_points() {
         use crate::optimize::{run_optimization, Unmonitored};
         let (sin, cos) = 0.2f64.sin_cos();
-        let unit = bspline_varpro::airfoil::Naca4::new("4415", true).unwrap().points(41);
+        let unit = bspline_varpro::airfoil::Naca::new("4415", true).unwrap().points(41);
         let mm: Vec<Vec2> = unit.iter().map(|q| Vec2::new(40.0, -12.0) + 250.0 * Vec2::new(cos * q.x - sin * q.y, sin * q.x + cos * q.y)).collect();
         let outline = Outline { coordinates: mm, filename: "mm".into(), name: "mm".into(), precision: 6 };
         let chord = Chord::of(&outline.coordinates).unwrap();

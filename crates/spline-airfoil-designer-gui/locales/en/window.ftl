@@ -6,6 +6,8 @@
 ## Menus (app.rs): why an item is not available
 
 window-busy = Cancel the fit first (Esc)
+# The icon in the title bar that opens the app's page.
+window-github = { $app } on GitHub
 # The same where what was asked for names no control: what to cancel it for.
 window-busy-to = { window-busy } { $purpose ->
         [open] to open a file

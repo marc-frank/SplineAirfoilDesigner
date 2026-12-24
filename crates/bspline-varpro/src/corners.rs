@@ -500,12 +500,12 @@ mod tests {
     fn nothing_gives_nothing() {
         assert!(split_at(&[], &[]).is_empty());
         assert_eq!(split_at_corners(&[], None), (vec![], vec![]));
-        let naca = crate::airfoil::Naca4::new("2412", true).unwrap();
+        let naca = crate::airfoil::Naca::new("2412", true).unwrap();
         assert!(naca.points(0).is_empty());
         assert_eq!(naca.points(1).len(), 1);
         assert_eq!(crate::export::merge_curves(&[]).unwrap_err().to_string(), "There are no sections to merge.");
     }
-    use crate::airfoil::Naca4;
+    use crate::airfoil::Naca;
 
     /// A wedge outline: straight sides meeting at the nose, `step` apart in x,
     /// with a flap-like kink at x = `kink` on the lower side when given.
@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(at(&wedge(0.005, None)), [(0.0, false)]);
         assert_eq!(at(&wedge(0.05, None)), [(0.0, false)]);
         let stations = [0.0, 0.025, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
-        let naca = Naca4::new("0006", true).unwrap();
+        let naca = Naca::new("0006", true).unwrap();
         let upper = stations.iter().rev().map(|x: &f64| naca.surface(x.sqrt(), true));
         let sparse_round: Vec<Vec2> = upper.chain(stations[1..].iter().map(|x| naca.surface(x.sqrt(), false))).collect();
         assert_eq!(at(&sparse_round), [(0.0, true)]);
@@ -604,7 +604,7 @@ mod tests {
         assert_eq!(found.len(), 2, "{found:?}");
         assert!((found[0].0 - 0.0).abs() < 1e-12 && (found[1].0 - 0.75).abs() < 1e-9, "{found:?}");
         for n in [21, 81, 201] {
-            assert!(corners(&Naca4::new("2412", true).unwrap().points(n), None).is_empty(), "{n} points per side");
+            assert!(corners(&Naca::new("2412", true).unwrap().points(n), None).is_empty(), "{n} points per side");
         }
     }
 
@@ -634,7 +634,7 @@ mod tests {
         assert_eq!(sections.iter().map(Vec::len).sum::<usize>(), n + 2);
         assert!(sections.windows(2).all(|w| w[0].last() == w[1].first()));
         // No corners: one section.
-        let smooth = Naca4::new("2412", true).unwrap().points(41);
+        let smooth = Naca::new("2412", true).unwrap().points(41);
         assert_eq!(split_at_corners(&smooth, None).0, [smooth.clone()]);
     }
 
@@ -646,7 +646,7 @@ mod tests {
     #[test]
     fn a_point_listed_twice_is_one_point() {
         let rounded = |pts: &[Vec2]| -> Vec<Vec2> { pts.iter().map(|p| p.map(|v| (v * 1e6).round_ties_even() / 1e6)).collect() };
-        let round = Naca4::new("0012", true).unwrap().points(81);
+        let round = Naca::new("0012", true).unwrap().points(81);
         let kinked = wedge(0.005, Some(0.75));
         for (points, expected) in [(&round, 0), (&kinked, 2)] {
             for points in [points.clone(), rounded(points), reversed(points), rounded(&reversed(points))] {
@@ -743,7 +743,7 @@ mod tests {
     /// for bit whichever end the points are listed from.
     #[test]
     fn added_points_are_those_of_the_smoothest_curve_either_way() {
-        let nose = Naca4::new("2412", true).unwrap().points(9);
+        let nose = Naca::new("2412", true).unwrap().points(9);
         let count = 2 * nose.len() - 3;
         let out = smoothest_through(&nose, count);
         let back = reversed(&smoothest_through(&reversed(&nose), count));
@@ -779,7 +779,7 @@ mod tests {
     /// listed the other way round it is the same point.
     #[test]
     fn a_tie_for_the_farthest_point_is_a_point_between() {
-        let with_nose = Naca4::new("0012", true).unwrap().points(81);
+        let with_nose = Naca::new("0012", true).unwrap().points(81);
         assert_eq!(farthest_place(&with_nose, trailing_edge(&with_nose)), Some(Place::Point(80)));
         let mut without = with_nose.clone();
         without.remove(80);
@@ -857,7 +857,7 @@ mod tests {
     /// halfway in parameter on the smoothest curve, the same either way.
     #[test]
     fn the_point_between_is_the_same_either_way() {
-        let naca = Naca4::new("2412", true).unwrap().points(41);
+        let naca = Naca::new("2412", true).unwrap().points(41);
         let n = naca.len();
         for after in [0, 10, 39, 40, n - 2] {
             let p = smoothest_between(&naca, after);
@@ -876,7 +876,7 @@ mod tests {
     #[test]
     fn a_tie_survives_a_transform() {
         let naca = |code: &str, n: usize| {
-            let mut points: Vec<Vec2> = Naca4::new(code, true).unwrap().rounded(n, 6);
+            let mut points: Vec<Vec2> = Naca::new(code, true).unwrap().rounded(n, 6);
             points.remove(n - 1);
             points
         };

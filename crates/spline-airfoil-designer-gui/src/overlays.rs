@@ -666,8 +666,8 @@ mod tests {
     /// its neighbours does not depend on their order.
     #[test]
     fn the_datas_curvature_is_the_same_either_way_round() {
-        use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
-        let points = Naca4::new("6412", true).unwrap().points(41);
+        use spline_airfoil_designer::bspline_varpro::airfoil::Naca;
+        let points = Naca::new("6412", true).unwrap().points(41);
         let back: Vec<Vec2> = points.iter().rev().copied().collect();
         let (forward, reversed) = (data_curvature(&points, orientation(&points), &ChordFrame::UNIT), data_curvature(&back, orientation(&back), &ChordFrame::UNIT));
         assert_eq!(orientation(&points), -orientation(&back));
@@ -889,7 +889,7 @@ mod tests {
     /// finding 303).
     #[test]
     fn a_reversed_polyline_has_mirrored_stations() {
-        let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(41);
+        let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("0012", true).unwrap().points(41);
         let wedge: Vec<Vec2> = [(1.0, 0.0), (0.4, 0.1), (0.0, 0.1), (0.0, 0.0), (0.7, -0.02), (1.0, 0.0)].iter().map(|&(x, y)| Vec2::new(x, y)).collect();
         for points in [&naca, &wedge] {
             let back: Vec<Vec2> = points.iter().rev().copied().collect();

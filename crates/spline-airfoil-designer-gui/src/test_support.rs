@@ -152,7 +152,7 @@ pub(crate) fn bar_control_height(name: &str) -> f32 {
     if name.starts_with("Close ") {
         return size::GLYPH;
     }
-    let icon = ["Save project", "Undo", "Redo", "New project", "Preferences...", "Help"].iter().any(|icon| name.starts_with(icon));
+    let icon = ["Save project", "Undo", "Redo", "New project", "Preferences...", "Help", "SplineAirfoilDesigner on GitHub"].iter().any(|icon| name.starts_with(icon));
     if icon { size::CONTROL_HEIGHT } else { size::BAR_HEIGHT }
 }
 

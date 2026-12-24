@@ -70,6 +70,7 @@ pub(crate) static MIXES: Spec = Spec {
     id: "mixes",
     store: "mixes",
     columns: KEYS.len(),
+    lamps: None,
     key: |c| KEYS[c],
     label,
     help: |c| if c == RUN_COLUMN { i18n::s("mixing-head-number-tip") } else { "" },

@@ -696,7 +696,7 @@ mod tests {
     #[test]
     fn the_fit_wakes_the_window() {
         use spline_airfoil_designer::geometry::Outline;
-        let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+        let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
         let outline = Outline { coordinates: points, filename: "naca2412".into(), name: "NACA 2412".into(), precision: 6 };
         let config = SplineConfig::default();
         let airfoil = outline.cut(config.split()).unwrap();

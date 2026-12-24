@@ -5,7 +5,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use bspline_varpro::airfoil::{thickness_and_camber, Naca4};
+use bspline_varpro::airfoil::{thickness_and_camber, Naca};
 use bspline_varpro::diagnostics::project;
 use bspline_varpro::mixing::mix;
 use bspline_varpro::{clamped_knots, fit, BSpline, ChainOptions, FitOptions, Silent, Vec2};
@@ -42,7 +42,7 @@ fn allocations<R>(f: impl FnOnce() -> R) -> usize {
 
 /// NACA 2412 with `per_side` points a side, cut at the nose.
 fn naca(per_side: usize) -> Vec<Vec<Vec2>> {
-    let points = Naca4::new("2412", true).unwrap().points(per_side);
+    let points = Naca::new("2412", true).unwrap().points(per_side);
     vec![points[..per_side].to_vec(), points[per_side - 1..].to_vec()]
 }
 

@@ -328,7 +328,7 @@ fn imported_runs_keep_the_continuity_that_was_set() {
     // (the airfoil as the project kept it, the sections of its run)
     let kept = [
         (AirfoilData::new(wedge(0.005, None), settings.split(), "sharp", "", 5).unwrap(), 2),
-        (AirfoilData::new(bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(81), settings.split(), "round", "", 5).unwrap(), 2),
+        (AirfoilData::new(bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(81), settings.split(), "round", "", 5).unwrap(), 2),
         // Of before: a ridge behind a round nose, a nose cut off straight.
         (cut_at_every_corner(saratov(), settings.split(), 0, "ridge", ""), 3),
         (cut_at_every_corner(cut_nose(), settings.split(), 0, "blunt", ""), 3),
@@ -364,7 +364,7 @@ fn imported_runs_keep_the_continuity_that_was_set() {
 /// into two sections, and a run on it of degree 3, four control points a
 /// section.
 pub(crate) fn older() -> legacy::ProjectFile {
-    let points = bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(11);
+    let points = bspline_varpro::airfoil::Naca::new("0012", true).unwrap().points(11);
     let airfoil = AirfoilData::new(points, 2, "naca0012", "NACA 0012", 6).unwrap();
     let (mut p, id) = legacy::ProjectFile::new(airfoil);
     let config = SplineConfig { degree: 3, num_control_points: 4, split_at_corners: false, ..SplineConfig::default() };

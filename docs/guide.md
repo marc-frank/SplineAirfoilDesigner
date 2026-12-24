@@ -39,7 +39,8 @@ What SplineAirfoilDesigner does, feature by feature. The
   or the Points table. All three mark it. Ctrl+C copies the selected values.
   Click blank space or press Esc to clear the selection.
 - **Projects**: every fit is kept as a run in a `.splineairfoil` file
-  (standard JSON; the `.asfproj` files of Airfoil Spline Fitter open too), each refit of a tolerance search too; the run log filters, sorts
+  (standard JSON; the `.asfproj` files of Airfoil Spline Fitter open too), each refit of a tolerance search too; the run log filters (including by
+  warning), sorts (by Airfoil ascending at first)
   and lays out the runs as rows, as columns or as a chart, and applies a run's settings. A project holds any
   number of airfoils: each one opened joins it, and the runs of all of them
   compare in one table. Several projects can be
@@ -68,8 +69,10 @@ What SplineAirfoilDesigner does, feature by feature. The
   list of all mixes of the project, where a click opens one again. Each airfoil is mixed as it
   lies, so one that is neither at unit chord nor
   aligned is marked, to be aligned first (Edit > Align). A row, a spoke or a source's line under the
-  pointer lights the other two. The name is blended from the airfoils'
-  names by weight until you type one. As soon as two airfoils mix, the mix
+  pointer lights the other two. The name comes from the mix's shape (`SAD`
+  and its max thickness, thickness position, max camber and camber position
+  in percent of the chord, such as `SAD 13.2-30-2.8-40`) and follows the
+  weights until you type one. As soon as two airfoils mix, the mix
   is in the project as an airfoil of its own, naming the runs it
   was mixed of, and every change goes with it. Stored mixes live in Mixing alone, not in Fitting's run log. The plus over the list adds
   another entry to it, and the one before stays. The list is the log's

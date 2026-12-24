@@ -163,7 +163,7 @@ mod tests {
     fn an_outline_is_as_large_as_its_box_holds() {
         let [w, h] = size::PROFILE;
         let m = size::PROFILE_INSET;
-        let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(161);
+        let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(161);
         let drawn = drawn(&points);
         let xs = drawn.iter().map(|q| q.x);
         let (left, right) = (xs.clone().fold(f32::MAX, f32::min), xs.fold(f32::MIN, f32::max));
@@ -190,7 +190,7 @@ mod tests {
     fn every_outline_and_its_line_lie_inside_the_box() {
         let [w, h] = size::PROFILE;
         let m = size::PROFILE_INSET;
-        let naca = |code: &str| spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(161);
+        let naca = |code: &str| spline_airfoil_designer::bspline_varpro::airfoil::Naca::new(code, true).unwrap().points(161);
         let mut spiked = naca("0012");
         spiked[40].y += 0.4;
         let mut long = naca("2412");
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn another_projects_airfoil_is_drawn_anew() {
         let airfoil = |code: &str| {
-            let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(61);
+            let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new(code, true).unwrap().points(61);
             let mut file = ProjectFile::default();
             file.add_airfoil(spline_airfoil_designer::geometry::Outline { coordinates: points, filename: String::new(), name: code.into(), precision: 6 });
             file
@@ -269,7 +269,7 @@ mod tests {
     /// edge (review finding 456).
     #[test]
     fn a_nose_between_two_points_does_not_tilt_the_outline() {
-        let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(9);
+        let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("0012", true).unwrap().points(9);
         points.remove(8);
         let back: Vec<Vec2> = points.iter().rev().copied().collect();
         for points in [points, back] {

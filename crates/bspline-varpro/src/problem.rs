@@ -790,11 +790,11 @@ impl VarProProblem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::airfoil::Naca4;
+    use crate::airfoil::Naca;
     use crate::{open_uniform_knots, CENTRIPETAL};
 
     fn sections() -> Vec<Vec<Vec2>> {
-        let points = Naca4::new("2412", true).unwrap().points(21);
+        let points = Naca::new("2412", true).unwrap().points(21);
         vec![points[..21].to_vec(), points[20..].to_vec()]
     }
 
@@ -1009,7 +1009,7 @@ mod tests {
     fn normal_equations_timing() {
         // One section of 259 points and 40 controls, the size of a tolerance
         // fit of a finely sampled airfoil.
-        let points = Naca4::new("2412", true).unwrap().points(130);
+        let points = Naca::new("2412", true).unwrap().points(130);
         let knots = vec![open_uniform_knots(5, 40).unwrap()];
         let problem = VarProProblem::new(&[points], knots, 5, vec![], true, true, CENTRIPETAL, (2, 1e-3), 1e-12).unwrap();
         let u = problem.initial_parameters();

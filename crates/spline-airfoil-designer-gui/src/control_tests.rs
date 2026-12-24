@@ -719,7 +719,7 @@ fn a_copy_is_said_only_where_the_clipboard_took_it() {
             assert_eq!(status, if refused { failed } else { words }, "refused: {refused}");
         };
         // A mistake of a file being loaded, Ctrl+C.
-        let mut points: Vec<String> = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41).iter().map(|q| format!("{:.6} {:.6}", q.x, q.y)).collect();
+        let mut points: Vec<String> = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41).iter().map(|q| format!("{:.6} {:.6}", q.x, q.y)).collect();
         points.insert(8, points[8].clone());
         let parsed = spline_airfoil_designer::io::parse_airfoil_text(&format!("made up\n{}\n", points.join("\n")), Some("made_up")).unwrap();
         let mut report = ReadReport::new(parsed, "made_up", "made_up", "made_up", "", crate::actions::Origin::Loaded);

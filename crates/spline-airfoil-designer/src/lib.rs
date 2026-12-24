@@ -30,6 +30,10 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The application's window title and product name.
 pub const APP_NAME: &str = "SplineAirfoilDesigner";
 
+/// The same in short, which the names of mixes begin with
+/// ([`mixing::shape_name`]).
+pub const APP_SHORT_NAME: &str = "SAD";
+
 /// Why something could not be done, in the active language. An error of
 /// the fitting library becomes one as `?` passes it on ([`said`]).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

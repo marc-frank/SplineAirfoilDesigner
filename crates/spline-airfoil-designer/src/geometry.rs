@@ -875,7 +875,7 @@ pub(crate) mod tests {
     /// what the file says of it, and the name of an airfoil without a file.
     #[test]
     fn an_airfoil_is_called_by_its_file() {
-        let points = bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(11);
+        let points = bspline_varpro::airfoil::Naca::new("0012", true).unwrap().points(11);
         let named = |filename: &str, name: &str| AirfoilData::new(points.clone(), 2, filename, name, 6).unwrap();
         let read = named("as5045", "AS5045 (15%) | Ref: http://www.krnet.org/as504x/");
         assert_eq!((read.outline.display_name(), read.outline.description()), ("as5045", Some("AS5045 (15%) | Ref: http://www.krnet.org/as504x/")));
@@ -887,7 +887,7 @@ pub(crate) mod tests {
         assert_eq!((named("", "Pasted airfoil").outline.display_name(), named("", "Pasted airfoil").outline.description()), ("Pasted airfoil", None));
         assert_eq!(named("", "").outline.display_name(), "Airfoil");
     }
-    use bspline_varpro::airfoil::Naca4;
+    use bspline_varpro::airfoil::Naca;
 
     /// An outline is at unit chord (x is x/c) where it lies from (0, 0) to
     /// (1, 0) within 5e-3: as written, or aligned; not
@@ -895,7 +895,7 @@ pub(crate) mod tests {
     #[test]
     fn an_outline_is_at_unit_chord_only_from_0_0_to_1_0() {
         use crate::io::{LoadFrame, Placement};
-        let unit = Naca4::new("2412", true).unwrap().points(41);
+        let unit = Naca::new("2412", true).unwrap().points(41);
         let (sin, cos) = 5f64.to_radians().sin_cos();
         let map = |f: &dyn Fn(Vec2) -> Vec2| unit.iter().map(|&p| f(p)).collect::<Vec<_>>();
         let turned = map(&|p| Vec2::new(250.0 * (p.x * cos - p.y * sin) + 40.0, 250.0 * (p.x * sin + p.y * cos) - 15.0));
@@ -916,7 +916,7 @@ pub(crate) mod tests {
         // A cambered section as its designer drew it: its farthest point
         // lies more than 5e-3 above (0, 0), but its foremost x is 0 and its
         // trailing edge at (1, 0), so its axes say x/c; moved by 0.1, not.
-        let cambered = Naca4::new("4424", true).unwrap().points(61);
+        let cambered = Naca::new("4424", true).unwrap().points(61);
         assert!(Chord::of(&cambered).unwrap().leading.y > 5e-3, "{:?}", Chord::of(&cambered));
         assert!(ChordFrame::at_unit_chord(&cambered));
         let moved: Vec<Vec2> = cambered.iter().map(|p| p + Vec2::new(0.1, 0.0)).collect();
@@ -931,7 +931,7 @@ pub(crate) mod tests {
     #[test]
     fn places_are_along_the_true_chord() {
         for code in ["0012", "2412", "4415", "4424", "6418"] {
-            let unit = Naca4::new(code, true).unwrap().points(61);
+            let unit = Naca::new(code, true).unwrap().points(61);
             for points in [unit.clone(), unit.iter().map(|p| p * 250.0 + Vec2::new(30.0, -5.0)).collect()] {
                 let chord = Chord::of(&points).unwrap();
                 let frame = ChordFrame::of(&points);
@@ -1030,7 +1030,7 @@ pub(crate) mod tests {
 
     #[test]
     fn splits() {
-        let pts = Naca4::new("2412", true).unwrap().points(81);
+        let pts = Naca::new("2412", true).unwrap().points(81);
         let (s, j) = split_into_sections(&pts, 2).unwrap();
         assert_eq!((s[0].len(), s[1].len(), j), (81, 81, vec![Place::Point(80)]));
         let (s, j) = split_into_sections(&pts, 3).unwrap();
@@ -1114,7 +1114,7 @@ pub(crate) mod tests {
     /// themselves: the stored junctions are used as they are.
     #[test]
     fn with_cut_equals_cut_into_sections() {
-        let naca = Naca4::new("2412", true).unwrap().points(81);
+        let naca = Naca::new("2412", true).unwrap().points(81);
         for points in [naca, wedge(0.005, None), wedge(0.005, Some(0.75)), diamond(), saratov(), cut_nose()] {
             let outline = Outline { coordinates: points.clone(), filename: "f".into(), name: "n".into(), precision: 5 };
             for sections in 1..=6 {
@@ -1203,7 +1203,7 @@ pub(crate) mod tests {
     /// own cut is one that a project keeps (review finding 193).
     #[test]
     fn no_junction_is_placed_between_two_points_that_are_one() {
-        let mut points = Naca4::new("0012", true).unwrap().points(81);
+        let mut points = Naca::new("0012", true).unwrap().points(81);
         (points[80].x, points[80].y) = (0.0, 7.3e-18);
         points.insert(81, Vec2::new(0.0, -7.3e-18));
         // The upper side: a step of length 1, one of 2^-39, one of length 1.
@@ -1222,7 +1222,7 @@ pub(crate) mod tests {
     /// NACA 0012 without its nose point: the two points beside the nose are
     /// exactly as far from the trailing edge, mirror images of each other.
     pub fn naca0012_without_nose() -> Vec<Vec2> {
-        let mut points = Naca4::new("0012", true).unwrap().points(81);
+        let mut points = Naca::new("0012", true).unwrap().points(81);
         points.remove(80);
         assert_eq!((points[79].x, points[79].y), (points[80].x, -points[80].y));
         points
@@ -1378,7 +1378,7 @@ pub(crate) mod tests {
     /// x (the cut-off nose).
     #[test]
     fn a_point_is_on_the_side_the_nose_cuts_it_to() {
-        let pts = Naca4::new("2412", true).unwrap().points(81);
+        let pts = Naca::new("2412", true).unwrap().points(81);
         let (sections, junctions) = split_into_sections(&pts, 2).unwrap();
         let nose = indices(&junctions)[0];
         assert_eq!(sections[0].len(), nose + 1);
@@ -1417,7 +1417,7 @@ pub(crate) mod tests {
     #[test]
     fn an_outline_far_from_the_origin_keeps_its_sense() {
         for at in [0.0, 1e5, 1e6, 1e7] {
-            let pts: Vec<Vec2> = Naca4::new("2412", true).unwrap().points(81).iter().map(|p| p + Vec2::new(at, -at)).collect();
+            let pts: Vec<Vec2> = Naca::new("2412", true).unwrap().points(81).iter().map(|p| p + Vec2::new(at, -at)).collect();
             let back: Vec<Vec2> = pts.iter().rev().copied().collect();
             assert_eq!((orientation(&pts), orientation(&back)), (1.0, -1.0), "{at}");
         }
@@ -1430,7 +1430,7 @@ pub(crate) mod tests {
     /// an airfoil cut so ([`AirfoilData::side_of`]).
     #[test]
     fn a_point_is_on_its_side_listed_either_way() {
-        for pts in [Naca4::new("6412", true).unwrap().points(81), naca0012_without_nose(), cut_nose()] {
+        for pts in [Naca::new("6412", true).unwrap().points(81), naca0012_without_nose(), cut_nose()] {
             let n = pts.len();
             let back: Vec<Vec2> = pts.iter().rev().copied().collect();
             assert_eq!((orientation(&pts), orientation(&back)), (1.0, -1.0));
@@ -1488,7 +1488,7 @@ pub(crate) mod tests {
     #[test]
     fn a_crowded_cut_is_the_same_either_way() {
         for (code, per_side) in [("0012", 8), ("0012", 10), ("0012", 15), ("2412", 10), ("4424", 12)] {
-            let points = Naca4::new(code, true).unwrap().points(per_side);
+            let points = Naca::new(code, true).unwrap().points(per_side);
             let n = points.len();
             let back: Vec<Vec2> = points.iter().rev().copied().collect();
             let mut cuts = 0;
@@ -1507,7 +1507,7 @@ pub(crate) mod tests {
             }
             assert!(cuts > per_side, "{code}: {cuts}");
         }
-        let points = Naca4::new("0012", true).unwrap().points(10);
+        let points = Naca::new("0012", true).unwrap().points(10);
         let sizes: Vec<usize> = split_into_sections(&points, 16).unwrap().0.iter().map(Vec::len).collect();
         assert_eq!(sizes, [3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3]);
     }

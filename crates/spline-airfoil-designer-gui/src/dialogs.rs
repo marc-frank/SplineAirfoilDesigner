@@ -17,6 +17,7 @@ use std::time::Duration;
 use web_time::Instant;
 
 use eframe::egui::{self, Align, Layout, RichText, Ui};
+use spline_airfoil_designer::bspline_varpro::airfoil::Naca as NacaSection;
 use spline_airfoil_designer::formatting::{fixed, grouped, number, one_line, tab_row};
 use spline_airfoil_designer::io::{Finding, LoadFrame, ParsedAirfoil};
 use spline_airfoil_designer::geometry::Outline;
@@ -625,6 +626,14 @@ fn about_line() -> &'static str {
 }
 /// Where the source is.
 pub const SOURCE: &str = "https://github.com/marc-frank/SplineAirfoilDesigner";
+
+/// Opens the page of [`SOURCE`], or says why it did not open.
+pub(crate) fn open_source(app: &mut App, ctx: &egui::Context) {
+    if let Err(why) = open_address(ctx, SOURCE) {
+        let args = [("reason", i18n::clause(&why).into()), ("address", SOURCE.into())];
+        app.fail(i18n::tf("dialogs-page-failed", &args));
+    }
+}
 
 /// Whether a dialog keeps the main window waiting (a modal one, over the
 /// scrim) or lets it be used (Preferences, Keyboard shortcuts).
@@ -1439,14 +1448,21 @@ pub(crate) fn progress_row(ui: &mut Ui, p: &Palette, share: f32) {
 
 /// The NACA digits decoded, as the dialog's sentence says them: the camber
 /// in percent of the chord at its position in tenths of it, and the
-/// thickness, by `Naca4`'s own rule (no camber without its position).
+/// thickness, by [`NacaSection`]'s own rule (no camber without its position);
+/// of five digits the design lift coefficient in place of the camber, and
+/// where they name no section, why.
 pub fn decode(code: &str) -> String {
-    if code.chars().count() != 4 || !code.chars().all(|c| c.is_ascii_digit()) {
-        return i18n::t("dialogs-naca-type-digits");
+    match NacaSection::new(code, true) {
+        Err(why) if code.len() == 5 => return spline_airfoil_designer::said::library(&why),
+        Err(_) => return i18n::t("dialogs-naca-type-digits"),
+        Ok(_) => {}
     }
     let digit = |i: usize| code.as_bytes()[i] - b'0';
-    let (m, position, t) = (digit(0), digit(1), u32::from(digit(2)) * 10 + u32::from(digit(3)));
+    let n = code.len();
+    let (m, position, t) = (digit(0), digit(1), u32::from(digit(n - 2)) * 10 + u32::from(digit(n - 1)));
     let id = match (m, position, t) {
+        (1.., _, 0) if n == 5 => "dialogs-naca-lift-line",
+        (1.., _, _) if n == 5 => if digit(2) == 1 { "dialogs-naca-lift-reflexed" } else { "dialogs-naca-lift" },
         (0, 0, 0) => "dialogs-naca-flat",
         (_, _, 0) if m > 0 && position > 0 => "dialogs-naca-camber-line",
         (_, _, 0) => "dialogs-naca-flat",
@@ -1462,7 +1478,8 @@ pub fn decode(code: &str) -> String {
         &[
             ("code", code.into()),
             ("camber", m.to_string().into()),
-            ("position", (10 * u32::from(position)).to_string().into()),
+            ("lift", number(0.15 * f64::from(m), ".3g").into()),
+            ("position", (if n == 5 { 5 } else { 10 } * u32::from(position)).to_string().into()),
             ("thickness", t.to_string().into()),
         ],
     )
@@ -1809,9 +1826,9 @@ impl App {
     }
 
     /// New NACA airfoil (design language, Dialogs): the digits decoded as they
-    /// are typed, the profile they make, Create when there are four.
+    /// are typed, the profile they make, Create when they name one.
     fn naca_dialog(&mut self, ctx: &egui::Context, p: &Palette, naca: &mut Naca) -> bool {
-        let valid = naca.code.len() == 4 && naca.code.chars().all(|c| c.is_ascii_digit());
+        let valid = NacaSection::new(&naca.code, naca.closed).is_ok();
         let create_code = |code: &str| i18n::tf("dialogs-naca-create", &[("code", code.into())]);
         let create = if valid { create_code(&naca.code) } else { i18n::t("dialogs-naca-create-airfoil") };
         let answer = open_dialog(ctx, p, Spec::modal(i18n::s("dialogs-naca-title"), size::DIALOG_NARROW), |ui| {
@@ -1821,12 +1838,12 @@ impl App {
             naca_profile(ui, p, naca, valid);
             group_gap(ui);
             row(ui, p, i18n::s("dialogs-naca-digits"), |ui| {
-                let tip = i18n::s("dialogs-naca-digits-tip");
-                let width = widgets::spin_width(ui, &["0000"]);
+                let tip = i18n::tf("dialogs-naca-digits-tip", &[("lift", number(0.15, ".2f").into())]);
+                let width = widgets::spin_width(ui, &["00000"]);
                 widgets::text_field(ui, p, "naca_code", &mut naca.code, width, "").on_hover_text(tip);
-                // Digits only, four at most: a pasted name with its digits keeps them.
-                if naca.code.chars().any(|c| !c.is_ascii_digit()) || naca.code.len() > 4 {
-                    naca.code = naca.code.chars().filter(char::is_ascii_digit).take(4).collect();
+                // Digits only, five at most: a pasted name with its digits keeps them.
+                if naca.code.chars().any(|c| !c.is_ascii_digit()) || naca.code.len() > 5 {
+                    naca.code = naca.code.chars().filter(char::is_ascii_digit).take(5).collect();
                 }
             });
             row(ui, p, i18n::s("dialogs-points-per-side"), |ui| {
@@ -1844,7 +1861,7 @@ impl App {
         }, |ui| {
             let why = i18n::s("dialogs-naca-why");
             reason(ui, p, (!valid).then_some(why));
-            let widest = button_width(ui, &create_code("0000")).max(button_width(ui, i18n::s("dialogs-naca-create-airfoil")));
+            let widest = button_width(ui, &create_code("00000")).max(button_width(ui, i18n::s("dialogs-naca-create-airfoil")));
             buttons(ui, p, &[Button::new(&create).enabled(valid, why).at_least(widest), Button::new(i18n::s("dialogs-cancel"))], Some(0), None)
         });
         match answer {
@@ -1867,7 +1884,7 @@ impl App {
     /// `App::exported` gives it. Message `of_run` where the curve is a fit's
     /// that is a run, else `id`, with the airfoil's name (in Mixing the
     /// mix's) and whether the curve is a mix's, which was not fitted.
-    fn exported_sentence(&self, id: &str, of_run: &str) -> String {
+    fn exported_sentence(&mut self, id: &str, of_run: &str) -> String {
         if self.mode == crate::mixing::Mode::Mixing {
             return i18n::tf(id, &[("name", self.mix_name().into()), ("mix", "yes".into())]);
         }
@@ -2197,7 +2214,7 @@ impl App {
 /// The decoded airfoil's profile, as large as fits in 280 by 60, true to
 /// scale so that its thickness and camber are seen as they are: the outline
 /// in a thin ink line, the chord as a thin chain line in the rule grey.
-/// Without four digits the room stays with only the chord across it, so
+/// Without a section the room stays with only the chord across it, so
 /// nothing below it moves.
 fn naca_profile(ui: &mut Ui, p: &Palette, naca: &mut Naca, valid: bool) {
     let [w, h] = size::NACA_PROFILE;
@@ -2211,7 +2228,7 @@ fn naca_profile(ui: &mut Ui, p: &Palette, naca: &mut Naca, valid: bool) {
     if naca.outline.as_ref().is_none_or(|(k, _)| *k != key) {
         // At most 200 points a side, whatever the field says: the drawing
         // is 280 wide.
-        let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new(&naca.code, naca.closed).map(|n| n.points(200)).unwrap_or_default();
+        let points = NacaSection::new(&naca.code, naca.closed).map(|n| n.points(200)).unwrap_or_default();
         naca.outline = Some((key, crate::profiles::fitted(&points, egui::vec2(w, h), 1.0)));
     }
     let Some((_, outline)) = &naca.outline else { return };
@@ -2260,10 +2277,7 @@ fn about_content(app: &mut App, ui: &mut Ui, p: &Palette, licence: &mut bool) {
     fact(ui, i18n::s("dialogs-licence"), env!("CARGO_PKG_LICENSE"));
     row(ui, p, i18n::s("dialogs-source"), |ui| {
         if link(ui, p, SOURCE.trim_start_matches("https://"), SOURCE) {
-            if let Err(why) = open_address(ui.ctx(), SOURCE) {
-                let args = [("reason", i18n::clause(&why).into()), ("address", SOURCE.into())];
-                app.fail(i18n::tf("dialogs-page-failed", &args));
-            }
+            open_source(app, ui.ctx());
         }
     });
     fact(ui, i18n::s("dialogs-fonts"), i18n::s("dialogs-fonts-b612"));
@@ -2893,17 +2907,17 @@ mod tests {
     use super::{decode, scale_ratio};
     use eframe::egui;
 
-    /// The NACA dialog's sentence says what `Naca4` makes of the digits,
+    /// The NACA dialog's sentence says what `Naca` makes of the digits,
     /// for every code: symmetric (or without camber) exactly where the
     /// sides mirror each other, without thickness exactly where they meet.
     #[test]
     fn the_naca_digits_are_decoded_as_made() {
-        use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
-        for k in 0..10_000 {
-            let code = format!("{k:04}");
+        use spline_airfoil_designer::bspline_varpro::airfoil::Naca;
+        let five = (0..100_000).step_by(3).map(|k| format!("{k:05}")).filter(|code| Naca::new(code, true).is_ok());
+        for code in (0..10_000).map(|k| format!("{k:04}")).chain(five) {
             let said = decode(&code);
             assert!(said.starts_with(&format!("NACA {code}: ")), "{said}");
-            let points = Naca4::new(&code, true).unwrap().points(21);
+            let points = Naca::new(&code, true).unwrap().points(21);
             let n = points.len();
             let mirrored = (0..n).all(|i| (points[i].y + points[n - 1 - i].y).abs() < 1e-12);
             let flat = (0..n).all(|i| (points[i].y - points[n - 1 - i].y).abs() < 1e-12);
@@ -2912,7 +2926,10 @@ mod tests {
         }
         assert_eq!(decode("2412"), "NACA 2412: 2% camber at 40% chord, 12% thick.");
         assert_eq!(decode("4012"), "NACA 4012: symmetric, 12% thick. Camber of 4% needs a second digit of 1 to 9.");
-        assert_eq!(decode("241"), "The digits are the camber, its position and the thickness.");
+        assert_eq!(decode("23012"), "NACA 23012: design lift coefficient 0.3, max camber at 15% chord, 12% thick.");
+        assert!(decode("23112").contains("reflexed") && !decode("23012").contains("reflexed"));
+        assert_eq!(decode("26012"), spline_airfoil_designer::bspline_varpro::Error::NacaCamberLine.to_string());
+        assert_eq!(decode("241"), "Four or five digits set the camber line and the thickness.");
     }
 
     /// The New NACA airfoil dialog's profile is as thick as the section is:

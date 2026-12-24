@@ -78,7 +78,7 @@ mixing-status-failed = The mix was not added: { $error }
 ## The mix's name, its field in the column and the sheet's title row
 
 mixing-label-name = Name
-mixing-name-tip = The mix's name: blended from its airfoils' names by weight until you type one; clear the field to blend it again
+mixing-name-tip = The mix's name: { $app } with max thickness, its position, max camber and its position (% chord) until you type one; clear the field to name it by shape again
 mixing-title-empty = New mix
 # What the mix is made of, the title's tooltip: its parts joined by commas ("NACA 2412 0.600, NACA 0012 0.400").
 mixing-composition-part = { $name } { $weight }

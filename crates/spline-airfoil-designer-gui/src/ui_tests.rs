@@ -762,6 +762,13 @@ fn the_bar_has_its_parts_in_order_in_every_width() {
                 names.push(h.state().projects.title());
             }
             names.extend([crate::menu::access_key(s("menu-preferences")).0, help]);
+            let page = crate::i18n::tf("window-github", &[("app", "SplineAirfoilDesigner".into())]);
+            // The longest texts leave it no room at the least width.
+            if german && width < 1000.0 {
+                assert!(h.query_by_label(&page).is_none());
+            } else {
+                names.push(page);
+            }
             names.push(crate::i18n::tf("window-update-button", &[("version", "10.10.10".into())]));
             names.push(format!("v{}", spline_airfoil_designer::VERSION));
             #[cfg(windows)]
@@ -1334,7 +1341,7 @@ fn a_sweep_over_several_airfoils_counts_its_runs() {
 fn nothing_happens_behind_a_dialog() {
     use crate::dialogs::Dialog;
     let dir = tempfile::tempdir().unwrap();
-    let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(41);
+    let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("0012", true).unwrap().points(41);
     let lines: String = points.iter().map(|p| format!("{:.6} {:.6}\n", p.x, p.y)).collect();
     let dropped = dir.path().join("dropped.dat");
     std::fs::write(&dropped, format!("NACA 0012\n{lines}")).unwrap();
@@ -1897,7 +1904,7 @@ fn zoom_to_every_mistake(h: &mut Harness<'static, App>, parsed: spline_airfoil_d
 #[test]
 fn the_mistakes_preview_shows_what_loads_and_zooms_to_each_mistake() {
     use spline_airfoil_designer::io::{parse_airfoil_text, Mistake};
-    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
     // As files have them: a unit chord; a chord of 250 moved off the origin;
     // that turned by 12 degrees; and a small one far off.
     let (sin, cos) = 12f64.to_radians().sin_cos();
@@ -2360,7 +2367,7 @@ fn values_are_copied_from_the_tables() {
     assert!(part.len() == 1 && !part[0].is_empty() && junction[2].starts_with(part[0].as_str()), "{part:?} of {}", junction[2]);
 
     // The mistakes of a file: Ctrl+C copies the row shown in the preview.
-    let mut points: Vec<(f64, f64)> = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41).iter().map(|q| (q.x, q.y)).collect();
+    let mut points: Vec<(f64, f64)> = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41).iter().map(|q| (q.x, q.y)).collect();
     points.insert(8, points[8]);
     let text: String = std::iter::once("made up\n".to_string()).chain(points.iter().map(|(x, y)| format!("{x:.6} {y:.6}\n"))).collect();
     let parsed = spline_airfoil_designer::io::parse_airfoil_text(&text, Some("made_up")).unwrap();
@@ -2417,7 +2424,7 @@ fn the_side_bars_open_takes_every_file_the_app_opens() {
     assert!(h.query_by_label("Open a .dat file or a project (Ctrl+O)").is_some() && h.query_by_label("Open...").is_some());
 
     // An airfoil's coordinates.
-    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
     let text: String = std::iter::once("made up\n".to_string()).chain(naca.iter().map(|q| format!("{:.6} {:.6}\n", q.x, q.y))).collect();
     let dat = dir.path().join("made_up.dat");
     std::fs::write(&dat, text).unwrap();
@@ -3296,9 +3303,9 @@ fn acceleration_and_jerk_are_exact_beside_the_knots() {
 /// the trace's side names and the log's Worst point.
 #[test]
 fn curvature_looks_the_same_whichever_way_the_points_run() {
-    use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
+    use spline_airfoil_designer::bspline_varpro::airfoil::Naca;
     use spline_airfoil_designer::Vec2;
-    let points: Vec<Vec2> = Naca4::new("6412", true).unwrap().rounded(41, 6);
+    let points: Vec<Vec2> = Naca::new("6412", true).unwrap().rounded(41, 6);
     let n = points.len();
     // The readout's value of the quantity at data point `i`, pinned.
     let readout = |h: &mut Harness<'static, App>, i: usize| {
@@ -5521,7 +5528,7 @@ fn file_mistakes_are_reported_before_loading() {
 /// `degrees` about its leading edge and moved to `at`, with `decimals`.
 #[cfg(test)]
 fn drawn_naca(chord: f64, degrees: f64, at: (f64, f64), decimals: usize) -> String {
-    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
     drawn("drawn", &naca, chord, degrees, at, decimals)
 }
 
@@ -5611,7 +5618,7 @@ fn a_clean_file_waits_in_the_load_window_and_loads_where_the_file_has_it() {
 fn the_load_window_names_the_lines_it_leaves_out() {
     use egui_kittest::kittest::Queryable;
     let dir = tempfile::tempdir().unwrap();
-    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(41);
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("0012", true).unwrap().points(41);
     let n = naca.len();
     let mut h = harness();
     h.run_steps(2);
@@ -5871,7 +5878,7 @@ pub(crate) fn load_many_window<'a>(h: &'a Harness<'static, App>) -> &'a crate::d
 #[cfg(test)]
 pub(crate) fn airfoil_folder() -> (tempfile::TempDir, [std::path::PathBuf; 3]) {
     let dir = tempfile::tempdir().unwrap();
-    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
     let a = drawn("a", &naca, 1.0, 0.0, (0.0, 0.0), 6);
     let mut b = drawn("b", &naca, 250.0, 12.0, (40.0, -15.0), 3);
     let tenth = b.lines().nth(10).unwrap().to_string();
@@ -5987,7 +5994,7 @@ fn row_with_the_keys(h: &Harness<'static, App>) -> Option<String> {
 /// written twice, a mistake each.
 #[cfg(test)]
 fn naca_with_mistakes(twice: usize) -> String {
-    let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
     let line = |(i, q): (usize, &spline_airfoil_designer::Vec2)| format!("{:.6} {:.6}\n", q.x, q.y).repeat(if (1..=twice).contains(&i) { 2 } else { 1 });
     std::iter::once("t\n".to_string()).chain(points.iter().enumerate().map(line)).collect()
 }
@@ -6407,7 +6414,7 @@ fn files_read_together_wait_in_one_load_window() {
 #[cfg(test)]
 fn many_airfoils(n: usize) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
     for i in 0..n {
         let name = format!("a{i:03}");
         std::fs::write(dir.path().join(format!("{name}.dat")), drawn(&name, &naca, 1.0 + i as f64, 0.0, (0.0, 0.0), 5)).unwrap();
@@ -6924,6 +6931,7 @@ fn a_project_holds_several_airfoils() {
     h.state_mut().settings.control_points.value.set(12);
     h.state_mut().on_fit();
     finish(&mut h);
+    h.state_mut().explorer.grid.sort = (crate::runs::RUN_COLUMN, true);
     let ids: Vec<spline_airfoil_designer::project::AirfoilKey> = h.state().projects.airfoils().iter().map(|a| a.key).collect();
     {
         let app = h.state();
@@ -6979,24 +6987,24 @@ fn a_project_holds_several_airfoils() {
         assert_eq!(app.status, "Opened two.asfproj: 2 airfoils, 4 runs");
         assert_eq!(app.projects.label(), "two.asfproj\n2 airfoils, 4 runs");
         assert_eq!(app.projects.file.as_ref().unwrap().runs_of(ids[1]).count(), 2);
-        // The table's first row is selected, as by a click on it: 2412's
-        // folder (two runs each, in the order of the project), its best
+        // The table's first row is selected, as by a click on it: 0012's
+        // folder (by airfoil), its best
         // run shown in the plots, on its airfoil, and in the report; the
-        // folder opens to it, 0012's stays closed.
+        // folder opens to it, 2412's stays closed.
         let runs = app.projects.runs();
-        let best = app.best_run_of(ids[0]).unwrap().clone();
-        assert_eq!(app.projects.selected.iter().collect::<Vec<_>>(), [&Row::Airfoil(ids[0])]);
+        let best = app.best_run_of(ids[1]).unwrap().clone();
+        assert_eq!(app.projects.selected.iter().collect::<Vec<_>>(), [&Row::Airfoil(ids[1])]);
         assert_eq!(app.shown_run(), Some(best.number));
-        assert_eq!(app.explorer.open_airfoils.iter().copied().collect::<Vec<_>>(), [ids[0]]);
-        assert_eq!(app.airfoil().unwrap().outline.name, "NACA 2412");
+        assert_eq!(app.explorer.open_airfoils.iter().copied().collect::<Vec<_>>(), [ids[1]]);
+        assert_eq!(app.airfoil().unwrap().outline.name, "NACA 0012");
         assert_eq!(app.fit().unwrap().section_counts(), best.result.section_counts());
         // The sidebar has the settings of the last run, as the work was left.
         assert_eq!(app.settings.control_points.value.value as usize, runs[3].spline_config.num_control_points);
         assert_ne!(runs[0].spline_config.num_control_points, runs[3].spline_config.num_control_points);
     }
-    assert!(again.state_mut().report_sub()[0].starts_with("naca2412, "));
+    assert!(again.state_mut().report_sub()[0].starts_with("naca0012, "));
     // No list of the airfoils in the Data section: its name, as a label.
-    assert_eq!(again.query_all_by_label("naca2412").count(), 5, "its folder and two runs in the table, the Data section and the sheet's title");
+    assert_eq!(again.query_all_by_label("naca0012").count(), 5, "its folder and two runs in the table, the Data section and the sheet's title");
 
     // Removing an airfoil takes its runs along; restoring brings both back.
     h.state_mut().switch_airfoil(ids[1]);
@@ -7042,8 +7050,8 @@ fn a_project_holds_several_airfoils() {
 /// NACA 0012 without its nose point: two sections meet at a point
 /// inserted on the axis between the two points beside the nose.
 fn naca0012_without_nose(h: &mut Harness<'static, App>) {
-    use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
-    let mut points: Vec<spline_airfoil_designer::Vec2> = Naca4::new("0012", true).unwrap().rounded(81, 6);
+    use spline_airfoil_designer::bspline_varpro::airfoil::Naca;
+    let mut points: Vec<spline_airfoil_designer::Vec2> = Naca::new("0012", true).unwrap().rounded(81, 6);
     points.remove(80);
     assert!(h.state_mut().set_airfoil(outline(points, "naca0012_no_nose", "NACA 0012 without its nose point", 6), "", Loading::plain(Origin::Created)));
     h.state_mut().settings.sections.value.set(2);
@@ -7433,6 +7441,7 @@ fn airfoils_are_folders_of_their_runs() {
     use egui_kittest::kittest::Queryable;
     let (mut h, ids) = three_airfoils();
     assert!(h.state().store.value("explorer/group").is_none(), "no setting");
+    h.state_mut().explorer.grid.sort = (crate::runs::RUN_COLUMN, true);
     let table = h.state_mut().table();
     assert!(table.grouped);
     // Sorted by the Run column, as their run counts: 4415 none, 0012 one,
@@ -8148,7 +8157,7 @@ fn fit_all_adds_a_run_to_every_airfoil() {
     let (mut h, ids) = naca_airfoils(&["2412", "0012", "4415"]);
     h.state_mut().fit_airfoils(false);
     h.run_steps(2);
-    assert!(h.state().status.starts_with("[1/3] Fitting naca2412..."), "{}", h.state().status);
+    assert!(h.state().status.starts_with("[1/3] Fitting naca0012..."), "in the log's order: {}", h.state().status);
     shot(&mut h, "fit_all_running");
     finish(&mut h);
     {
@@ -8184,7 +8193,7 @@ fn fit_all_adds_a_run_to_every_airfoil() {
     finish(&mut h);
     let app = h.state();
     assert!(app.status.starts_with("Fitted 2 airfoils in "), "{}", app.status);
-    assert_eq!(app.projects.searches().iter().map(|s| s.airfoil).collect::<Vec<_>>(), &ids[..2]);
+    assert_eq!(app.projects.searches().iter().map(|s| s.airfoil).collect::<Vec<_>>(), [ids[1], ids[0]], "in the log's order");
     for s in app.projects.searches() {
         let kept = app.projects.runs().iter().filter(|r| r.search == Some(s.number)).count();
         assert!(s.outcome.met && kept == s.outcome.fits && kept > 1, "{kept} of {} fits", s.outcome.fits);
@@ -8202,7 +8211,7 @@ fn the_log_fills_its_band_and_the_report_has_the_info() {
     use egui_kittest::kittest::Queryable;
     let dir = tempfile::tempdir().unwrap();
     let said = "AS5045 (15%) | Ref: http://www.krnet.org/as504x/ [original link: http://amber.aae.uiuc.edu/~m-selig/]";
-    let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2415", true).unwrap().points(41);
+    let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2415", true).unwrap().points(41);
     let lines: String = points.iter().map(|p| format!("{:.6} {:.6}\n", p.x, p.y)).collect();
     let path = dir.path().join("as5045.dat");
     std::fs::write(&path, format!("{said}\n{lines}")).unwrap();
@@ -8753,7 +8762,7 @@ fn saving_over_a_file_changed_elsewhere_asks_first() {
 /// that is removed shows all of its own.
 #[test]
 fn the_mistakes_table_writes_the_decimals_of_the_points() {
-    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
     let copied = |edit: &dyn Fn(usize, String) -> String, end: &str| {
         let lines: String = naca.iter().enumerate().map(|(i, q)| edit(i, format!("{:.6} {:.6}\n", q.x, q.y))).collect();
         let mut h = harness();
@@ -8777,7 +8786,7 @@ fn the_mistakes_table_writes_the_decimals_of_the_points() {
 /// airfoil as large as without it (review finding 821).
 #[test]
 fn a_mark_far_off_does_not_shrink_the_preview() {
-    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
     let shown = |extra: &str| {
         let lines: String = naca.iter().map(|q| format!("{:.6} {:.6}\n", q.x, q.y)).collect();
         let mut h = harness();
@@ -12385,13 +12394,13 @@ pub(crate) fn painted_texts(h: &Harness<'static, App>) -> Vec<String> {
 fn a_millimetre_turned_airfoil_says_its_lengths_and_places_in_chords() {
     use egui_kittest::kittest::{NodeT, Queryable};
     use spline_airfoil_designer::analysis::{rounding_of_decimals, ToleranceSource};
-    use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
+    use spline_airfoil_designer::bspline_varpro::airfoil::Naca;
     use spline_airfoil_designer::bspline_varpro::export::{self, Units};
     use spline_airfoil_designer::formatting::number;
     use spline_airfoil_designer::geometry::{split_into_sections, Chord, ChordFrame};
     use spline_airfoil_designer::Vec2;
     let (length, degrees, at) = (250.0, 12.0, (40.0, -15.0));
-    let unit = Naca4::new("2412", true).unwrap().points(41);
+    let unit = Naca::new("2412", true).unwrap().points(41);
     // Where a point of the drawing lies along the chord of the outline
     // `of` at unit chord, level: the drawing undone.
     let (sin, cos) = f64::to_radians(degrees).sin_cos();
@@ -13106,9 +13115,9 @@ fn the_traces_side_names_stand_at_mid_chord_and_the_nose() {
 /// inside the axis, apart from the others and left of Whole outline.
 #[test]
 fn a_clockwise_outlines_side_names_stand_at_mid_chord_and_stay_in_view_as_it_zooms() {
-    use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
+    use spline_airfoil_designer::bspline_varpro::airfoil::Naca;
     use spline_airfoil_designer::Vec2;
-    let points: Vec<Vec2> = Naca4::new("4424", true).unwrap().rounded(81, 6).into_iter().rev().collect();
+    let points: Vec<Vec2> = Naca::new("4424", true).unwrap().rounded(81, 6).into_iter().rev().collect();
     let mut h = harness_of(1500.0, 950.0);
     assert!(h.state_mut().set_airfoil(outline(points.clone(), "naca4424_cw", "NACA 4424", 6), "", Loading::plain(Origin::Created)));
     h.run_steps(3);
@@ -14323,6 +14332,7 @@ fn the_rows_in_view_stay_while_a_batch_moves_others_past() {
     use crate::log::Following;
     for columns in [false, true] {
         let (mut h, ids) = library_of_60();
+        h.state_mut().explorer.grid.sort = (crate::runs::RUN_COLUMN, true);
         h.state_mut().set_log_view(usize::from(columns));
         h.state_mut().explorer.follow.start();
         h.run_steps(3);
@@ -15014,7 +15024,7 @@ fn align_to_curve_aligns_the_shown_run_alone() {
         finish(h);
     };
     let mut h = harness();
-    let unit = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("4415", true).unwrap().points(41);
+    let unit = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("4415", true).unwrap().points(41);
     // In millimetres and turned: the numbers would only say the outline is
     // not normalized.
     let (sin, cos) = 0.1f64.sin_cos();
@@ -15168,7 +15178,7 @@ fn align_to_curve_is_offered_beyond_the_fit_s_own_deviation() {
 fn turned_airfoils() -> (Harness<'static, App>, Vec<spline_airfoil_designer::project::AirfoilKey>) {
     let mut h = harness();
     for (code, degrees) in [("0012", 3.0), ("2412", -5.0), ("4415", 8.0)] {
-        let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new(code, true).unwrap().points(41);
+        let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new(code, true).unwrap().points(41);
         let text = drawn(code, &naca, 250.0, degrees, (40.0, -15.0), 4);
         let points = spline_airfoil_designer::io::parse_airfoil_text(&text, None).unwrap().read_points;
         assert!(h.state_mut().set_airfoil(outline(points, &format!("naca{code}"), code, 4), "", Loading::plain(Origin::Created)));
@@ -15997,12 +16007,13 @@ fn a_dialog_stays_where_it_opened() {
     h.run_steps(6);
     let place = |h: &Harness<'static, App>| (h.get_by_label("Closed").rect(), h.get_by_label("Open").rect(), h.get_by_label("Cancel").rect());
     let opened = place(&h);
-    for code in ["", "2", "2012", "0412", "0000", "2412"] {
+    for code in ["", "2", "2012", "0412", "0000", "23012", "23112", "26012", "2412"] {
         if let Some(Dialog::Naca(naca)) = h.state_mut().dialog.as_mut() {
             naca.code = code.into();
         }
         h.run_steps(3);
         assert_eq!(place(&h), opened, "with {code:?}");
+        shot(&mut h, &format!("naca_{code}"));
     }
 }
 
@@ -16021,7 +16032,14 @@ fn the_naca_sentence_fits_two_lines() {
             let said = crate::dialogs::decode(&format!("{k:04}"));
             assert!(lines(said.clone()) <= 2, "{said}");
         }
+        for k in (0..100_000).step_by(7) {
+            let said = crate::dialogs::decode(&format!("{k:05}"));
+            assert!(lines(said.clone()) <= 2, "{said}");
+        }
         assert!(lines(crate::dialogs::decode("24")) <= 2);
+        // The reason over the buttons has one.
+        let why = h.ctx.fonts_mut(|f| f.layout_no_wrap(crate::i18n::t("dialogs-naca-why"), egui::FontId::proportional(typeface::MICRO), egui::Color32::WHITE).size().x);
+        assert!(why <= width, "{why} of {width}");
     }
 }
 
@@ -16522,7 +16540,7 @@ fn an_airfoil_with_runs_and_none_shown_is_not_called_unfitted() {
 fn a_naca_airfoil_refused_is_said_as_a_line() {
     let mut h = harness();
     h.state_mut().new_naca_airfoil("241", 41, true);
-    assert_eq!(h.state().status, "Cannot create the airfoil: NACA 4-digit code must have four digits");
+    assert_eq!(h.state().status, "Cannot create the airfoil: NACA code must have four or five digits");
 }
 
 /// F8 with no row that needs attention says so.
@@ -18212,6 +18230,8 @@ fn the_airfoil_drop_down_draws_only_what_is_in_view() {
         h.state_mut().projects.file.as_mut().unwrap().add_airfoil(outline);
     }
     h.state_mut().projects.touch();
+    // The log shows others than the drop-down.
+    h.state_mut().explorer.grid.sort = (crate::runs::AIRFOIL_COLUMN, false);
     h.run_steps(3);
     let before = h.state().explorer.outlines.len();
     let head = h.state().explorer.grid.sections.iter().find(|(c, _)| *c == crate::runs::AIRFOIL_COLUMN).expect("the Airfoil column").1;
@@ -18353,7 +18373,7 @@ fn a_question_s_answer_waits_until_its_window_is_gone() {
 /// finding 183).
 #[test]
 fn a_tab_in_an_airfoil_s_name_moves_no_value() {
-    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
     let lines: String = naca.iter().map(|q| format!("{:.6}\t{:.6}\n", q.x, q.y)).collect();
     let mut h = harness();
     h.state_mut().paste_text(&format!("x\ty\n{lines}"));
@@ -18442,6 +18462,7 @@ fn a_held_key_steps_to_fewer_points_with_the_data_s_curvature_shown() {
         app.main_plot.comb.quantity = crate::overlays::Quantity::Curvature;
         app.set_trace_folded(false);
     }
+    h.state_mut().explorer.grid.sort = (crate::runs::RUN_COLUMN, true);
     // The second airfoil's run shown; then the key held up to the first
     // airfoil (its shape measured) and straight back down, within the
     // tenth of a second the shape is kept for.
@@ -19980,7 +20001,7 @@ fn every_scroll_bar_looks_the_same_and_shows_without_the_pointer() {
         h.state_mut().dialog = None;
         // The load windows: many mistakes, many files.
         let mut text = String::from("typed\n");
-        for q in spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41) {
+        for q in spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41) {
             let line = format!("{:.6} {:.6}\n", q.x, q.y);
             text.push_str(&line.repeat(2));
         }
@@ -21455,7 +21476,7 @@ fn a_double_click_with_no_settings_to_load_says_why() {
 /// its own column. Review finding 111.
 #[test]
 fn the_corner_of_the_columns_view_sorts_and_filters_by_run() {
-    use crate::runs::{RMS_DEVIATION_COLUMN, RUN_COLUMN};
+    use crate::runs::{LAMP_COLUMN, RMS_DEVIATION_COLUMN, RUN_COLUMN};
     use egui_kittest::kittest::Queryable;
     let mut h = small_project(1500.0, 950.0);
     h.state_mut().set_log_view(1);
@@ -21479,6 +21500,90 @@ fn the_corner_of_the_columns_view_sorts_and_filters_by_run() {
     h.get_by_label("Filter this column...").click();
     h.run_steps(3);
     assert!(h.state().explorer.grid.popup.as_ref().is_some_and(|popup| popup.column == RUN_COLUMN), "the numbers' drop-down");
+    // The lamps have no row there: the menu filters by them too.
+    h.state_mut().explorer.grid.popup = None;
+    h.run_steps(2);
+    right_click_at(&mut h, only);
+    h.get_by_label("Filter by warning").click();
+    h.run_steps(3);
+    assert!(h.state().explorer.grid.popup.as_ref().is_some_and(|popup| popup.column == LAMP_COLUMN), "the lamps' drop-down");
+    shot(&mut h, "warnings_filter_columns_view");
+}
+
+/// The log's first order is by airfoil. The head of the gutter filters by
+/// the lamps: a funnel without a name, its drop-down with a lamp beside each
+/// kind of warning, and a token that says which are kept; an airfoil not
+/// fitted has none.
+#[test]
+fn the_gutter_s_funnel_filters_by_warning() {
+    use crate::runs::{AIRFOIL_COLUMN, LAMP_COLUMN};
+    use egui_kittest::kittest::Queryable;
+    let (mut h, ids) = three_airfoils();
+    assert_eq!(h.state().explorer.grid.sort, (AIRFOIL_COLUMN, true));
+    let airfoils = |h: &mut Harness<'static, App>| {
+        let order = h.state_mut().table().order.clone();
+        order.iter().filter_map(|r| if let Row::Airfoil(k) = r { Some(*k) } else { None }).collect::<Vec<_>>()
+    };
+    assert_eq!(airfoils(&mut h), [ids[1], ids[0], ids[2]], "0012, 2412, 4415");
+    {
+        let app = h.state_mut();
+        let file = app.projects.file.as_mut().unwrap();
+        for run in &mut file.runs {
+            let run = std::sync::Arc::make_mut(run);
+            (run.result.converged, run.result.cancelled) = (run.number != 3, run.number == 1);
+        }
+        app.projects.touch();
+    }
+    h.run_steps(3);
+    let funnel = |h: &Harness<'static, App>| {
+        let run = h.state().explorer.grid.sections[0].1;
+        egui::pos2(run.left() - crate::theme::size::GUTTER / 2.0, run.center().y)
+    };
+    shot(&mut h, "warnings_funnel");
+    let at = funnel(&h);
+    click_at(&mut h, at.x, at.y);
+    h.run_steps(3);
+    let values: Vec<String> = h.state().column_values(LAMP_COLUMN).into_iter().map(|v| v.text).collect();
+    assert_eq!(values.len(), 3, "{values:?}");
+    for kind in ["No warning", "Cancelled", "Not converged"] {
+        assert!(h.query_by_role_and_label(egui::accesskit::Role::CheckBox, kind).is_some(), "{kind}");
+    }
+    shot(&mut h, "warnings_filter");
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "No warning").click();
+    h.run_steps(3);
+    key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(airfoils(&mut h), [ids[1], ids[0]], "4415, not fitted, has no warning");
+    assert!(h.query_by_label("Warnings: Cancelled, Not converged").is_some(), "its token");
+    shot(&mut h, "warnings_filtered");
+    h.state_mut().explorer.grid.filters.excluded.insert(LAMP_COLUMN, ["Not converged".to_string()].into_iter().collect());
+    assert_eq!(airfoils(&mut h), [ids[0], ids[2]]);
+    // Sorted by them: the triangle under the funnel.
+    h.state_mut().change_filters(|filters| filters.clear());
+    h.state_mut().explorer.grid.sort = (LAMP_COLUMN, false);
+    h.run_steps(3);
+    shot(&mut h, "warnings_sorted");
+}
+
+/// The icon right of Help opens the app's page.
+#[test]
+fn the_bar_has_the_page_on_github() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    h.run_steps(3);
+    let page = "SplineAirfoilDesigner on GitHub";
+    let (icon, help) = (h.get_by_label(page).rect(), h.get_by_label("Help").rect());
+    assert!(icon.left() >= help.right() && icon.left() - help.right() < 12.0 && icon.center().y == help.center().y, "{icon:?} {help:?}");
+    shot(&mut h, "bar_github");
+    // No page opens in a test: refused, the message names the one it was.
+    for refused in [true, false] {
+        crate::parent::REFUSED.set(refused);
+        h.state_mut().status.clear();
+        h.get_by_label(page).click();
+        h.run_steps(2);
+        let said = if refused { format!("The page did not open: access denied. Its address is {}.", crate::dialogs::SOURCE) } else { String::new() };
+        assert_eq!(h.state().status, said);
+    }
 }
 
 /// Load settings loads the run selected in the log in all its four places,
@@ -22066,7 +22171,7 @@ fn a_zoom_under_a_notice_is_as_wide_as_without_it() {
 /// 456).
 #[test]
 fn the_chord_line_of_a_nose_between_two_points_is_the_axis() {
-    let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(41);
+    let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("0012", true).unwrap().points(41);
     points.remove(40);
     let back = points.iter().rev().copied().collect();
     for (listed, points) in [("over the upper side first", points), ("over the lower side first", back)] {
@@ -22288,7 +22393,7 @@ fn a_long_name_in_a_column_s_drop_down_ends_before_its_profile() {
     use egui_kittest::kittest::{NodeT, Queryable};
     let long = "Wortmann FX 63-137 smoothed, with a trailing edge of 0.4 percent";
     let mut h = harness_of(1500.0, 950.0);
-    let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let points = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
     for name in [long, "e387"] {
         h.state_mut().set_airfoil(outline(points.clone(), name, name, 6), "", Loading::plain(Origin::Loaded));
         h.run_steps(2);
@@ -22977,7 +23082,7 @@ fn a_compared_run_leaves_the_deviation_channel_where_it_leaves_the_scale() {
 /// finding 314).
 #[test]
 fn z_zooms_the_trace_to_a_worst_point_near_a_thin_trailing_edge() {
-    let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0006", true).unwrap().points(61);
+    let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("0006", true).unwrap().points(61);
     for lower in [false, true] {
         let k = points.iter().position(|q| q.x < 0.98).unwrap();
         let k = if lower { points.len() - 1 - k } else { k };

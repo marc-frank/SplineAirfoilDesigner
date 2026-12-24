@@ -40,6 +40,11 @@ impl App {
     }
 }
 
+/// The name of `run`'s shape.
+fn name_by_shape(run: &spline_airfoil_designer::project::Run) -> String {
+    spline_airfoil_designer::mixing::shape_name(&spline_airfoil_designer::analysis::airfoil_shape(&run.result.curves()).unwrap())
+}
+
 /// The sum of the weights mixed.
 fn mixed_sum(app: &App) -> f64 {
     app.mix_weights().iter().map(|m| m.2).sum()
@@ -479,13 +484,13 @@ fn two_airfoils_are_a_mix_in_the_project() {
     h.state_mut().choose_airfoil(keys[2]);
     assert_eq!(stored(&mut h), (number, key), "changed in place");
     assert_eq!(holds(h.state()), after);
-    let app = h.state();
-    let run = app.projects.run(number).unwrap();
+    let run = h.state().projects.run(number).unwrap();
     assert_eq!(run.sources().map(<[_]>::len), Some(3));
-    let blended = spline_airfoil_designer::mixing::blend_name(&["naca2412", "naca0012", "naca4415"], &app.mix_weights().iter().map(|m| m.2).collect::<Vec<_>>());
+    let by_shape = name_by_shape(run);
+    assert_ne!(by_shape, name);
     // The status line names it as it is called now (review finding 666).
-    assert_eq!(h.state().status, format!("Updated mix {number}, {blended}"));
-    assert_eq!((name_of(&h, number), h.state().mix_name()), (blended.clone(), blended), "its name follows");
+    assert_eq!(h.state().status, format!("Updated mix {number}, {by_shape}"));
+    assert_eq!((name_of(&h, number), h.state_mut().mix_name()), (by_shape.clone(), by_shape), "its name follows");
     // The mix's airfoil is one more of the group, but not to mix itself.
     assert_eq!(h.state().mix_groups()[0].1, 4);
     assert_eq!(h.state().mix_add_refusal(key).as_deref(), Some("This is the mix itself"));
@@ -2036,25 +2041,28 @@ fn a_row_spoke_or_line_under_the_pointer_lights_the_others() {
     assert_eq!(h.state().mix_view.lit_spoke, Some(0), "its spoke lit");
 }
 
-/// The mix's name is blended from its airfoils' names by weight (the
-/// field's hint) until one is typed; it sticks while the weights change,
+/// The mix's name is the one of its shape (the field's hint) until one is
+/// typed, and follows the weights; a typed one sticks while they change,
 /// is one step of the mix's history however many letters it has, and the
-/// field emptied it is blended again. A stored mix adjusted starts from its
-/// stored name, or goes on blending; Mix selected airfoils empties it.
+/// field emptied it is by the shape again. A stored mix adjusted starts from
+/// its stored name, or goes on following its shape; Mix selected airfoils
+/// empties it.
 #[test]
-fn the_mix_s_name_is_blended_until_typed() {
+fn the_mix_s_name_is_by_its_shape_until_typed() {
     let mut h = three_mixed();
-    let blended = h.state().blended_mix_name();
-    assert!(!blended.is_empty());
-    assert_eq!(h.state().mix_name(), blended);
+    let by_shape = h.state_mut().mix_shape_name();
+    let shape = h.state_mut().current_mix().unwrap().unwrap().facts.shape.maxima.unwrap();
+    let numbers = [shape.max_thickness, shape.max_thickness_x, shape.max_camber, shape.max_camber_x].map(|v| 100.0 * v);
+    assert_eq!(by_shape, format!("SAD {:.1}-{:.0}-{:.1}-{:.0}", numbers[0], numbers[1], numbers[2], numbers[3]));
+    assert_eq!(h.state_mut().mix_name(), by_shape);
     let field = h.get_by_role_and_label(Role::TextInput, "Name");
-    assert_eq!(field.accesskit_node().value().as_deref().unwrap_or_default(), "", "empty: the hint shows the blended name");
+    assert_eq!(field.accesskit_node().value().as_deref().unwrap_or_default(), "", "empty: the hint shows the one by the shape");
     field.click();
     h.run_steps(2);
     h.input_mut().events.push(egui::Event::Text("Wing root".into()));
     h.run_steps(3);
     assert_eq!(h.state().mix.name, "Wing root");
-    assert_eq!(h.state().mix_name(), "Wing root");
+    assert_eq!(h.state_mut().mix_name(), "Wing root");
     assert!(h.query_by_label("Wing root").is_some(), "the title shows it");
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
@@ -2064,8 +2072,8 @@ fn the_mix_s_name_is_blended_until_typed() {
     assert_eq!(h.state().projects.airfoil_name(run.airfoil), "Wing root");
     assert!(h.state_mut().set_mix_weight(0, 0.6));
     h.run_steps(2);
-    assert_eq!(h.state().mix_name(), "Wing root", "kept while the weights change");
-    // The field emptied: blended again.
+    assert_eq!(h.state_mut().mix_name(), "Wing root", "kept while the weights change");
+    // The field emptied: by its shape again.
     h.get_by_role_and_label(Role::TextInput, "Name").click();
     h.run_steps(2);
     key(&mut h, egui::Key::A, egui::Modifiers::COMMAND);
@@ -2074,11 +2082,13 @@ fn the_mix_s_name_is_blended_until_typed() {
     h.run_steps(2);
     assert_eq!(h.state().mix.name, "");
     assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name").accesskit_node().value().as_deref().unwrap_or_default(), "");
-    assert_eq!(h.state().mix_name(), h.state().blended_mix_name(), "emptied, blended again");
-    assert_eq!(h.state().projects.airfoil_name(run.airfoil), h.state().blended_mix_name());
+    let changed = h.state_mut().mix_shape_name();
+    assert_ne!(changed, by_shape, "it follows the weights");
+    assert_eq!(h.state_mut().mix_name(), changed, "emptied, by its shape again");
+    assert_eq!(h.state().projects.airfoil_name(run.airfoil), changed);
     h.state_mut().adjust_mix(run.number);
     h.run_steps(2);
-    assert_eq!(h.state().mix.name, "", "opened again it goes on blending");
+    assert_eq!(h.state().mix.name, "", "opened again it goes on following the shape");
     h.state_mut().mix_undo();
     assert_eq!(h.state().projects.airfoil_name(run.airfoil), "Wing root", "{}", h.state().status);
     h.state_mut().adjust_mix(run.number);
@@ -2086,7 +2096,7 @@ fn the_mix_s_name_is_blended_until_typed() {
     assert_eq!(h.state().mix.name, "Wing root", "adjusting starts from the stored name");
     assert_eq!(h.get_by_role_and_label(Role::TextInput, "Name").accesskit_node().value().as_deref(), Some("Wing root"));
     // Mix selected airfoils, from Fitting's log: a new mix, its name
-    // blended again.
+    // by its shape again.
     h.state_mut().mix.name = "Typed".into();
     let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
     h.state_mut().set_mode(Mode::Fitting);
@@ -2937,7 +2947,7 @@ fn a_name_or_a_lock_keeps_the_stored_curve() {
 /// A name or a lock written into a stored mix while another group is looked
 /// at is the run's own, not the mix's on the sheet: a lock that would leave
 /// the run fewer than two weights unlocked stays on the sheet, and an
-/// emptied name is the blend of the run's sources as stored, also where
+/// emptied name is the one of the run's shape as stored, also where
 /// its airfoil is being fitted and the name goes to a copy of the run.
 /// Opened again, or back in the run's group, the mix is in the project as
 /// it is.
@@ -2968,9 +2978,7 @@ fn a_name_or_a_lock_in_another_group_is_the_run_s() {
     assert!(h.state_mut().choose_airfoil(added));
     assert_eq!(stored(&mut h), (number, key), "6409 is left out of the run's group");
     let run = h.state().projects.run(number).unwrap().clone();
-    let sources = run.sources().unwrap().to_vec();
-    let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
-    let blend = spline_airfoil_designer::mixing::blend_name(&names, &sources.iter().map(|s| s.weight).collect::<Vec<_>>());
+    let by_shape = name_by_shape(&run);
     let other = h.state().mix_groups().into_iter().map(|(g, _)| g).find(|g| *g != first).expect("a second group");
     h.state_mut().set_mix_group(other);
     h.run_steps(2);
@@ -2984,19 +2992,19 @@ fn a_name_or_a_lock_in_another_group_is_the_run_s() {
     h.state_mut().adjust_mix(number);
     assert_eq!(stored(&mut h), (number, key));
     assert!(says_no_difference(&h));
-    // The name emptied in the other group: the run's blend.
+    // The name emptied in the other group: the one of the run's shape.
     h.state_mut().set_mix_group(other);
     h.run_steps(2);
-    assert_ne!(h.state().blended_mix_name(), blend, "the mix on the sheet blends into another name");
+    assert_ne!(h.state_mut().mix_shape_name(), by_shape, "the mix on the sheet has another shape");
     h.state_mut().mix.name.clear();
     h.run_steps(2);
-    assert_eq!(name_of(&h, number), blend);
+    assert_eq!(name_of(&h, number), by_shape);
     assert_eq!(h.state().projects.run(number), Some(&run));
     h.state_mut().set_mix_group(first);
     assert_eq!(stored(&mut h), (number, key));
     assert!(says_no_difference(&h));
     // Named again and emptied while its airfoil is fitted: a copy of the
-    // run, under the run's blend.
+    // run, under the name of its shape.
     h.state_mut().set_mix_group(other);
     h.state_mut().mix.name = "Tip".into();
     h.run_steps(2);
@@ -3010,8 +3018,8 @@ fn a_name_or_a_lock_in_another_group_is_the_run_s() {
     h.state_mut().take_name();
     let copy = h.state().mix.entry.unwrap().run;
     assert_ne!(copy, number);
-    assert_eq!((name_of(&h, copy), h.state().projects.run(copy).unwrap().sources()), (blend.clone(), run.sources()));
-    assert_eq!(h.state().status, format!("Added {blend} to the project as mix {copy}. Mix {number} stays as it was: Tip is being fitted."));
+    assert_eq!((name_of(&h, copy), h.state().projects.run(copy).unwrap().sources()), (by_shape.clone(), run.sources()));
+    assert_eq!(h.state().status, format!("Added {by_shape} to the project as mix {copy}. Mix {number} stays as it was: Tip is being fitted."));
     finish(&mut h);
 }
 
@@ -3052,11 +3060,8 @@ fn a_name_with_one_airfoil_to_mix_is_the_run_s() {
     h.state_mut().set_mix_group(first);
     assert_eq!(stored(&mut h), (number, key));
     assert!(says_no_difference(&h));
-    // naca0012 and naca4415 removed, the name emptied: the blend of the
-    // run's sources, which the mix is again once they are restored.
-    let sources = run.sources().unwrap().to_vec();
-    let names: Vec<&str> = sources.iter().map(|s| s.name.as_str()).collect();
-    let blend = spline_airfoil_designer::mixing::blend_name(&names, &sources.iter().map(|s| s.weight).collect::<Vec<_>>());
+    // naca0012 and naca4415 removed, the name emptied: the one of the
+    // run's shape, which the mix has again once they are restored.
     h.state_mut().set_mode(Mode::Fitting);
     h.state_mut().delete_rows(&[Row::Airfoil(keys[1]), Row::Airfoil(keys[2])].into_iter().collect(), true);
     h.state_mut().set_mode(Mode::Mixing);
@@ -3064,7 +3069,7 @@ fn a_name_with_one_airfoil_to_mix_is_the_run_s() {
     assert_eq!(h.state().mix_active().len(), 1);
     h.state_mut().mix.name.clear();
     h.run_steps(2);
-    assert_eq!(name_of(&h, number), blend);
+    assert_eq!(name_of(&h, number), name_by_shape(&run));
     assert_eq!(h.state().projects.run(number), Some(&run));
     h.state_mut().restore_deleted_runs();
     h.run_steps(3);
@@ -3261,7 +3266,7 @@ fn a_mix_changed_forgets_the_deleted_runs_of_its_airfoil() {
 
 /// The names of stored mixes stay unique: a second mix of the same airfoils
 /// and weights is another airfoil, numbered, and keeps its number while its
-/// name is blended; a name typed that another airfoil has is numbered, and
+/// name is by its shape; a name typed that another airfoil has is numbered, and
 /// the field says so.
 #[test]
 fn stored_mixes_keep_unique_names() {
@@ -3272,13 +3277,13 @@ fn stored_mixes_keep_unique_names() {
     let second = another(&mut h, &keys);
     assert_ne!(second, number);
     assert_eq!(name_of(&h, second), format!("{name} (2)"));
-    assert_eq!(h.state().mix_name(), format!("{name} (2)"), "the title as the list");
+    assert_eq!(h.state_mut().mix_name(), format!("{name} (2)"), "the title as the list");
     // The first gone, its name is free: the second is not renamed for it.
     h.state_mut().delete_mix(number);
     assert_eq!(stored(&mut h).0, second);
     h.state_mut().adjust_mix(second);
     h.run_steps(2);
-    assert_eq!(h.state().mix.name, "", "a blended name, numbered");
+    assert_eq!(h.state().mix.name, "", "a name by the shape, numbered");
     h.state_mut().mix.name = "naca0012".into();
     assert_eq!(stored(&mut h).0, second);
     assert_eq!((name_of(&h, second).as_str(), h.state().mix.name.as_str()), ("naca0012 (2)", "naca0012 (2)"));
@@ -3451,7 +3456,7 @@ fn the_mix_is_exported() {
     let mix = h.state().projects.run(number).unwrap().shown_result().into_owned();
     let mixed = mix.curves();
     assert!(!same_points(&mix.section_control_points, &h.state().fit().unwrap().section_control_points));
-    let name = h.state().mix_name();
+    let name = h.state_mut().mix_name();
     let title = format!("{name}: mix of naca2412 0.600, naca0012 0.200, naca4415 0.200");
     let stem = spline_airfoil_designer::formatting::file_stem(&name, "mix");
     h.state_mut().save_airfoil(41);
@@ -3834,7 +3839,7 @@ fn the_list_sorts_and_filters() {
     assert_eq!(listed_mixes(&h), [first, second, third], "the least cambered first");
     click_head(&mut h, CAMBER);
     assert_eq!(listed_mixes(&h), [third, second, first]);
-    assert_eq!(h.state().explorer.grid.sort, (RUN_COLUMN, true), "the log's is its own");
+    assert_eq!(h.state().explorer.grid.sort, (AIRFOIL_COLUMN, true), "the log's is its own");
     // Numbers as the percent they show: a condition on the camber.
     h.state_mut().mix_view.grid.filters.said.insert(CAMBER, ">0.5".into());
     h.state_mut().mix_view.grid.filters.excluded.insert(CAMBER, Default::default());
@@ -4673,7 +4678,7 @@ fn the_dialogs_name_the_mix_or_the_fit() {
     let shown_on_curve = crate::i18n::tf("plots-shown-aligned", &[("to", "curve".into())]);
     use spline_airfoil_designer::project::AlignTo;
     let mut h = three_mixed();
-    let mixed = h.state().mix_name();
+    let mixed = h.state_mut().mix_name();
     stored(&mut h);
     let run = h.state().projects.fits().next().unwrap().number;
     let dialogs = |h: &mut Harness<'static, App>, save: &str, export: &str| {
@@ -4830,11 +4835,10 @@ fn elided_in(h: &Harness<'static, App>, rect: egui::Rect, text: &str) -> bool {
     found.unwrap_or_else(|| panic!("{text:?} is not painted in {rect:?}")).galley.elided
 }
 
-/// A mix's name longer than the Name field or the title is whole on hover,
-/// typed or blended (the field's hint, which ends in an ellipsis), the
-/// field's explanation under it in a tooltip of its own and the mix's
+/// A typed name longer than the Name field or the title is whole on hover,
+/// the field's explanation under it in a tooltip of its own and the mix's
 /// composition under it in the title's one tooltip; one that fits
-/// leaves the tooltips as they are. In both languages, at any zoom, at the
+/// leaves the tooltips as they are, as the hint by the shape does. In both languages, at any zoom, at the
 /// column's least width, with spaces, underscores or no place to break.
 #[test]
 fn a_long_mix_name_is_whole_on_hover() {
@@ -4854,16 +4858,7 @@ fn a_long_mix_name_is_whole_on_hover() {
                 let case = format!("{language:?} at zoom {zoom}, {kind}");
                 let said = format!("{}_{zoom}_{kind}", language.value());
                 let shown = (zoom == 1.0 || *kind == "underscores" && zoom == 2.0) && (language == Language::English || *kind == "spaces");
-                let file = |h: &mut Harness<'static, App>, name: &str| {
-                    let app = h.state_mut();
-                    for airfoil in &mut app.projects.file.as_mut().unwrap().airfoils {
-                        std::sync::Arc::make_mut(airfoil).outline.filename = name.to_string();
-                    }
-                    app.mix.chosen.iter_mut().for_each(|c| c.name = name.to_string());
-                    app.projects.touch();
-                    h.run_steps(4);
-                };
-                let tip = i18n::t("mixing-name-tip");
+                let tip = i18n::tf("mixing-name-tip", &[("app", "SAD".into())]);
                 // Typed: in the field and in the title.
                 h.state_mut().mix.name = name.clone();
                 h.run_steps(4);
@@ -4890,20 +4885,12 @@ fn a_long_mix_name_is_whole_on_hover() {
                 if shown {
                     shot(&mut h, &format!("mix_name_title_{said}"));
                 }
-                // Blended: the hint.
+                // One that fits, by the shape and typed.
                 h.state_mut().mix.name.clear();
-                file(&mut h, name);
-                let blended = h.state().blended_mix_name();
-                assert_eq!(&blended, name, "blended of one name");
+                h.run_steps(4);
+                let by_shape = h.state_mut().mix_shape_name();
                 let field = place(&h, label);
-                assert!(elided_in(&h, field, &blended), "the hint ends in an ellipsis: {case}");
-                assert_eq!(tooltips_at(&mut h, field.center()), [blended, tip.clone()], "{case}");
-                if shown {
-                    shot(&mut h, &format!("mix_name_blended_{said}"));
-                }
-                // One that fits, blended and typed.
-                file(&mut h, "naca4012");
-                assert!(!elided_in(&h, field, "naca4012"), "{case}");
+                assert!(!elided_in(&h, field, &by_shape), "{case}");
                 assert_eq!(tooltips_at(&mut h, field.center()), [tip.clone()], "{case}");
                 h.state_mut().mix.name = "Wing root".into();
                 h.run_steps(4);
@@ -4915,7 +4902,7 @@ fn a_long_mix_name_is_whole_on_hover() {
             }
         }
     }
-    // Typed into the field showing a long hint, the name starts anew and
+    // Typed into the field showing the hint, the name starts anew and
     // scrolls with the cursor.
     h.state_mut().set_language(Language::English);
     h.ctx.set_zoom_factor(1.0);
@@ -5459,11 +5446,11 @@ fn a_name_cut_in_the_add_list_is_whole_on_hover() {
 /// airfoils in millimetres after a unit chord (review finding 41).
 #[test]
 fn a_zoomed_mix_plot_is_fitted_to_a_mix_it_would_not_show() {
-    use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
+    use spline_airfoil_designer::bspline_varpro::airfoil::Naca;
     let (mut h, unit) = three_airfoils();
     h.state_mut().zoom_ms = 0;
     for (name, code) in [("one", "2412"), ("two", "4415")] {
-        let coordinates = Naca4::new(code, true).unwrap().points(41).iter().map(|p| *p * 250.0).collect();
+        let coordinates = Naca::new(code, true).unwrap().points(41).iter().map(|p| *p * 250.0).collect();
         let outline = spline_airfoil_designer::geometry::Outline { coordinates, filename: format!("{name}.dat"), name: name.into(), precision: 6 };
         assert!(h.state_mut().set_airfoil(outline, "", crate::actions::Loading::plain(crate::actions::Origin::Created)));
         h.run_steps(2);
@@ -5714,7 +5701,7 @@ fn the_mix_profile_names_its_junctions() {
 fn a_cut_name_is_whole_in_one_ordinary_tooltip() {
     let mut h = harness();
     let name = "Wing root of the long glider with a thick trailing edge ".repeat(4).trim_end().to_string();
-    let coordinates = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+    let coordinates = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
     let outline = spline_airfoil_designer::geometry::Outline { coordinates, filename: name.clone(), name: name.clone(), precision: 6 };
     assert!(h.state_mut().set_airfoil(outline, "", crate::actions::Loading::plain(crate::actions::Origin::Created)));
     h.run_steps(2);
@@ -6397,7 +6384,7 @@ fn an_airfoil_made_again_is_the_mix_s_again() {
 }
 
 /// A copy of a copy takes the next number, not a second one, whether the
-/// name is typed or blended (review finding 158).
+/// name is typed or by the shape (review finding 158).
 #[test]
 fn a_copy_of_a_copy_takes_the_next_number() {
     for name in ["Root", ""] {
@@ -6522,11 +6509,11 @@ fn a_source_does_not_take_another_s_airfoil_of_its_name() {
     assert_eq!(listed_sources(&h), (vec![keys[0], twin], vec!["naca0012".to_string()]));
 }
 
-/// A blended name stays a blended one in a mix opened with a source gone: the
-/// Name field stays empty, and the name follows the airfoils when the mix is
+/// A name by the shape stays one in a mix opened with a source gone: the
+/// Name field stays empty, and the name follows the shape when the mix is
 /// updated (review finding 163).
 #[test]
-fn a_blended_name_stays_blended_where_a_source_is_gone() {
+fn a_name_by_the_shape_stays_one_where_a_source_is_gone() {
     let mut h = three_mixed();
     let keys: Vec<_> = h.state().mix.chosen.iter().map(|c| c.airfoil).collect();
     let (number, _) = stored(&mut h);
@@ -6541,7 +6528,7 @@ fn a_blended_name_stays_blended_where_a_source_is_gone() {
     h.run_steps(3);
     assert_eq!(stored(&mut h).0, number);
     let now = name_of(&h, number);
-    assert!(now != old && now.starts_with(&h.state().blended_mix_name()), "{now}");
+    assert!(now != old && now.starts_with(&h.state_mut().mix_shape_name()), "{now}");
 }
 
 /// A mix made of the one on the sheet, also by another mix, cannot be added

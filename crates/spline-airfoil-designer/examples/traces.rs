@@ -1,7 +1,7 @@
 //! Prints the error of every evaluation of VarPro fits on NACA airfoils,
 //! marking the evaluations more than twice as bad as the best before them.
 
-use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
+use spline_airfoil_designer::bspline_varpro::airfoil::Naca;
 use spline_airfoil_designer::geometry::AirfoilData;
 use spline_airfoil_designer::models::{Junction, OptimizationConfig, SplineConfig};
 use spline_airfoil_designer::optimize::{run_optimization, Monitor, Update};
@@ -19,7 +19,7 @@ impl Monitor for Trace {
 fn main() {
     for code in ["0012", "2412", "4415", "6409", "2421"] {
         for (cp, continuity) in [(25, Junction::C3), (20, Junction::C2), (30, Junction::C3)] {
-            let points: Vec<Vec2> = Naca4::new(code, true).unwrap().rounded(81, 6);
+            let points: Vec<Vec2> = Naca::new(code, true).unwrap().rounded(81, 6);
             let data = AirfoilData::new(points, 2, "x", "x", 6).unwrap();
             let config = SplineConfig { num_control_points: cp, continuity, ..Default::default() };
             let mut trace = Trace(vec![]);

@@ -7,6 +7,8 @@
 ## Menüs (app.rs): warum ein Eintrag nicht verfügbar ist
 
 window-busy = Zuerst die Anpassung abbrechen (Esc)
+# Das Symbol in der Titelleiste, das die Seite der App öffnet.
+window-github = { $app } auf GitHub
 # Dasselbe, wo kein Bedienelement das Gewünschte nennt: wofür sie abzubrechen ist.
 window-busy-to = { window-busy }, um { $purpose ->
         [open] eine Datei zu öffnen

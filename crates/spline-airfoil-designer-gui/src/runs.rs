@@ -9,15 +9,33 @@ use spline_airfoil_designer::formatting::{decimal_point, number};
 use spline_airfoil_designer::models::ToleranceMetric;
 use spline_airfoil_designer::project::{Run, Search};
 pub use spline_airfoil_designer::runs_table::{
-    alignment, column_named, default_order, row, Cell, Of, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, MAX_DEVIATION_COLUMN,
+    alignment, column_named, default_order, Cell, Of, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, MAX_DEVIATION_COLUMN,
     RMS_DEVIATION_COLUMN, RUN_COLUMN,
 };
 
 use crate::i18n;
 use crate::theme::Glyph;
 
-/// The columns an airfoil's row has a value in without a run.
-pub const NOT_FITTED_COLUMNS: [usize; 2] = [AIRFOIL_COLUMN, ALIGNMENT_COLUMN];
+/// The column of the rows' lamps, after those of [`COLUMNS`]: the log's
+/// gutter, whose cells say in words what the lamp shows, for the filters.
+pub const LAMP_COLUMN: usize = COLUMNS.len();
+
+/// The columns an airfoil's row has a value in without a run (no lamp is
+/// one).
+pub const NOT_FITTED_COLUMNS: [usize; 3] = [AIRFOIL_COLUMN, ALIGNMENT_COLUMN, LAMP_COLUMN];
+
+/// Every cell of a run's row with its text: those of [`COLUMNS`], and its
+/// lamp's.
+pub fn row(run: &Run, of: Of) -> Vec<(Cell, String)> {
+    let mut cells = spline_airfoil_designer::runs_table::row(run, of);
+    cells.push(lamp_cell(run_attention(run)));
+    cells
+}
+
+/// The cell of a row's lamp, blank without one.
+pub fn lamp_cell(lamp: Option<Attention>) -> (Cell, String) {
+    lamp.map_or((Cell::Blank, String::new()), |lamp| (Cell::Text(lamp.label().into()), lamp.label().into()))
+}
 
 /// The groups of the runs chart's axis lists, each column in one: their
 /// captions are keys, shown as [`caption`] says them.
@@ -62,6 +80,18 @@ pub enum Attention {
 }
 
 impl Attention {
+    pub const ALL: [Attention; 4] = [Attention::Missed, Attention::NotConverged, Attention::Failed, Attention::Cancelled];
+
+    /// What it is, in the active language.
+    pub fn label(self) -> &'static str {
+        i18n::s(match self {
+            Attention::Missed => "runlog-warning-missed",
+            Attention::NotConverged => "plots-verdict-not-converged",
+            Attention::Failed => "plots-verdict-failed",
+            Attention::Cancelled => "plots-verdict-cancelled",
+        })
+    }
+
     pub fn glyph(self) -> Glyph {
         match self {
             Attention::Missed => Glyph::LampMissed,

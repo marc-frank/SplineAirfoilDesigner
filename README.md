@@ -88,7 +88,7 @@ pip install ./crates/bspline-varpro-py
 ```python
 import bspline_varpro as bv
 
-points = bv.naca4("2412")                 # or from a file:
+points = bv.naca("2412")                  # 4- or 5-digit NACA, or from a file:
 # name, points, decimals = bv.read_airfoil("naca2412.dat")
 fit = bv.fit_airfoil(points)              # the app's tolerance search
 print(fit)                                # control points, RMS error, max deviation
