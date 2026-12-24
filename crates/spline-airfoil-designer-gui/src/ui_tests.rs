@@ -21511,7 +21511,8 @@ fn the_corner_of_the_columns_view_sorts_and_filters_by_run() {
 }
 
 /// The log's first order is by airfoil. The head of the gutter filters by
-/// the lamps: a funnel without a name, its drop-down with a lamp beside each
+/// the lamps: a funnel without a name, as in the other heads there under the
+/// pointer and while it filters, its drop-down with a lamp beside each
 /// kind of warning, and a token that says which are kept; an airfoil not
 /// fitted has none.
 #[test]
@@ -21539,8 +21540,19 @@ fn the_gutter_s_funnel_filters_by_warning() {
         let run = h.state().explorer.grid.sections[0].1;
         egui::pos2(run.left() - crate::theme::size::GUTTER / 2.0, run.center().y)
     };
-    shot(&mut h, "warnings_funnel");
     let at = funnel(&h);
+    let drawn = |h: &Harness<'static, App>| {
+        let gutter = egui::Rect::from_center_size(at, egui::Vec2::splat(crate::theme::size::GUTTER));
+        h.output().shapes.iter().any(|s| matches!(s.shape, egui::Shape::Path(_) | egui::Shape::LineSegment { .. }) && gutter.contains_rect(s.shape.visual_bounding_rect()))
+    };
+    assert!(!drawn(&h), "no funnel");
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.run_steps(2);
+    assert!(drawn(&h), "under the pointer");
+    shot(&mut h, "warnings_funnel");
+    h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 300.0)));
+    h.run_steps(2);
+    assert!(!drawn(&h), "gone with it");
     click_at(&mut h, at.x, at.y);
     h.run_steps(3);
     let values: Vec<String> = h.state().column_values(LAMP_COLUMN).into_iter().map(|v| v.text).collect();
@@ -21555,6 +21567,9 @@ fn the_gutter_s_funnel_filters_by_warning() {
     h.run_steps(3);
     assert_eq!(airfoils(&mut h), [ids[1], ids[0]], "4415, not fitted, has no warning");
     assert!(h.query_by_label("Warnings: Cancelled, Not converged").is_some(), "its token");
+    h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 300.0)));
+    h.run_steps(2);
+    assert!(drawn(&h), "while it filters");
     shot(&mut h, "warnings_filtered");
     h.state_mut().explorer.grid.filters.excluded.insert(LAMP_COLUMN, ["Not converged".to_string()].into_iter().collect());
     assert_eq!(airfoils(&mut h), [ids[0], ids[2]]);

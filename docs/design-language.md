@@ -1356,8 +1356,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   the total of the sections); a saved order wins, a column it lacks
   following the one before it in the first order. The gutter (18), Run and
   Airfoil are pinned. The gutter's head (`lamps_head`) has no name: it
-  always shows a funnel (`Glyph::Filter`) in pencil, in ink while pointed
-  at, open or filtered (then `Glyph::FilterFilled`), tooltip "Filter by
+  shows its funnel as the other heads do, under the pointer, while open and
+  while filtered (then `Glyph::FilterFilled`), tooltip "Filter by
   warning"; sorted by the lamps, the sort triangle stands under it, and a
   click opens the column popup for Warnings (the list of mixes has no
   lamps and no such head). Initial sort is Airfoil ascending. A column is
