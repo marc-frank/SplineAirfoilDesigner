@@ -1001,10 +1001,10 @@ impl<R: RowKey> Grid<R> {
         i18n::tf("runlog-head-name", &[("column", (self.spec.label)(column).into()), ("sort", sort.into()), ("filtered", filtered.into())])
     }
 
-    /// The head of the gutter: no name, so its funnel always shows, in
-    /// pencil until it filters or is pointed at. A click, Enter or Space
-    /// opens the filter of the lamps; sorted by them, the triangle stands
-    /// under the funnel.
+    /// The head of the gutter: no name, the funnel as in every head, under
+    /// the pointer and always while it filters. A click, Enter or Space opens
+    /// the filter of the lamps; sorted by them, the triangle stands on the
+    /// heads' last line, under the funnel.
     fn lamps_head(&mut self, ui: &Ui, p: &Palette, rect: Rect) {
         let Some(column) = self.spec.lamps else { return };
         let filtered = self.filters.excluded.contains_key(&column);
@@ -1017,12 +1017,14 @@ impl<R: RowKey> Grid<R> {
             self.shaded = Some((column, block));
         }
         let sorted = (self.sort.0 == column).then_some(self.sort.1);
-        let lift = if sorted.is_some() { size::SORT_TRIANGLE / 2.0 + 1.0 } else { 0.0 };
-        let glyph = if filtered { Glyph::FilterFilled } else { Glyph::Filter };
-        glyph.paint(ui.painter(), block.center() - egui::vec2(0.0, lift), size::GLYPH, if filtered || lit { p.ink } else { p.pencil });
+        let half = egui::vec2(0.0, typeface::BASE_LINE / 2.0);
+        if filtered || lit {
+            let glyph = if filtered { Glyph::FilterFilled } else { Glyph::Filter };
+            glyph.paint(ui.painter(), if sorted.is_some() { block.center() - half } else { block.center() }, size::GLYPH, p.ink);
+        }
         if let Some(ascending) = sorted {
             let glyph = if ascending { Glyph::SortUp } else { Glyph::SortDown };
-            glyph.paint(ui.painter(), egui::pos2(block.center().x, block.bottom() - size::SORT_TRIANGLE), size::GLYPH, p.ink);
+            glyph.paint(ui.painter(), block.center() + half, size::GLYPH, p.ink);
         }
         if response.has_focus() {
             ui.painter().add(widgets::focus_border(p, block, widgets::control_radius(), if lit { p.selected } else { p.sheet }));
