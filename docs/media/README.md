@@ -15,6 +15,7 @@ that asks nothing more of the user.
 | `leading-edge-light.png`, `leading-edge-dark.png` | The same run zoomed to the nose, the report's junctions open |
 | `compare-dark.png`, `compare-light.png` | NACA 0012, 4415 and 2412, each fitted over a sweep of control points, the log in Chart view, 2412's fit of 2 x 12 shown |
 | `mixing-light.png`, `mixing-dark.png` | Mixing: NACA 0012, 4415 and 2412, each fitted with the default settings, mixed by weights of 0.2, 0.3 and 0.5 |
+| `cost-light.png`, `cost-dark.png` | Running total of AI coding tool costs across 1,267 prompts from 28 February 2025 to 24 December 2026 (€367 total, VAT included: Copilot €71, Cursor €39, Codex €14 and Claude Code €243, rounded), with one point per prompt colored by tool along a prompt-count horizontal axis. Drawn from cost data kept outside the repository, not by the `readme_media` test. |
 | `video/` (not committed) | The frames of the fit video: the same search with Live preview (Detailed), a frame every 40 ms of the fit as the window shows it, the report column folded while it runs (its clock would count the time spent saving frames), then the result |
 
 ## Making them again
