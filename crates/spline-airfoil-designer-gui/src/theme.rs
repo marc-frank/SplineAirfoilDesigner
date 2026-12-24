@@ -449,6 +449,8 @@ pub mod size {
     pub const SHEET_GAP: f32 = 8.0;
     /// How small a menu begins, as a share of its size: it grows from there.
     pub const ENTRANCE_SCALE: f32 = 0.92;
+    /// How far beside its place a page of tabs begins: it slides from there.
+    pub const PAGE_SLIDE: f32 = 40.0;
     /// The fill of a row, in from the sides of its table or column.
     pub const ROW_INSET: f32 = 4.0;
 
@@ -1184,6 +1186,10 @@ pub enum Glyph {
     /// Undo and Redo: an arrow back round, and on round.
     Undo,
     Redo,
+    /// Preferences: a gear.
+    Gear,
+    /// The Help menu: a question mark in a circle.
+    Help,
     /// The window's Maximize, a square, and Restore, a square before
     /// another.
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -1350,6 +1356,19 @@ impl Glyph {
                     (11.0, 12.0),
                 ],
                 &[(10.0, 2.0), (13.0, 5.0), (10.0, 8.0)],
+            ],
+            // Eight teeth between the radii 4.6 and 6.6 about (8, 8), and the
+            // hole, every 45°.
+            Glyph::Gear => &[
+                &[(6.97, 3.52), (7.08, 1.46), (8.92, 1.46), (9.03, 3.52), (10.44, 4.1), (11.97, 2.73), (13.27, 4.03), (11.9, 5.56), (12.48, 6.97), (14.54, 7.08), (14.54, 8.92), (12.48, 9.03), (11.9, 10.44), (13.27, 11.97), (11.97, 13.27), (10.44, 11.9), (9.03, 12.48), (8.92, 14.54), (7.08, 14.54), (6.97, 12.48), (5.56, 11.9), (4.03, 13.27), (2.73, 11.97), (4.1, 10.44), (3.52, 9.03), (1.46, 8.92), (1.46, 7.08), (3.52, 6.97), (4.1, 5.56), (2.73, 4.03), (4.03, 2.73), (5.56, 4.1), (6.97, 3.52)],
+                &[(9.9, 8.0), (9.34, 9.34), (8.0, 9.9), (6.66, 9.34), (6.1, 8.0), (6.66, 6.66), (8.0, 6.1), (9.34, 6.66), (9.9, 8.0)],
+            ],
+            // A circle of radius 6 about (8, 8) every 22.5°, a question mark
+            // in it.
+            Glyph::Help => &[
+                &[(14.0, 8.0), (13.54, 10.3), (12.24, 12.24), (10.3, 13.54), (8.0, 14.0), (5.7, 13.54), (3.76, 12.24), (2.46, 10.3), (2.0, 8.0), (2.46, 5.7), (3.76, 3.76), (5.7, 2.46), (8.0, 2.0), (10.3, 2.46), (12.24, 3.76), (13.54, 5.7), (14.0, 8.0)],
+                &[(6.1, 6.5), (6.3, 5.5), (7.1, 4.8), (8.0, 4.6), (8.9, 4.8), (9.7, 5.5), (9.9, 6.4), (9.6, 7.2), (8.4, 8.1), (8.0, 8.8), (8.0, 9.4)],
+                &[(8.0, 10.7), (8.0, 11.7)],
             ],
             Glyph::Maximize => &[&[(3.5, 3.5), (12.5, 3.5), (12.5, 12.5), (3.5, 12.5), (3.5, 3.5)]],
             Glyph::Restore => &[&[(3.0, 5.5), (10.5, 5.5), (10.5, 13.0), (3.0, 13.0), (3.0, 5.5)], &[(5.5, 5.5), (5.5, 3.0), (13.0, 3.0), (13.0, 10.5), (10.5, 10.5)]],

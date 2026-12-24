@@ -736,8 +736,8 @@ fn the_version_stands_at_the_right_end_of_the_menu_bar() {
 }
 
 /// The bar from left to right: the menus, Save, Undo and Redo, the
-/// project's name, a newer release, the version and, on Windows, the
-/// window's buttons in its corner. In the narrowest window, in German too,
+/// project's name, Preferences, Help, a newer release, the version and, on
+/// Windows, the window's buttons in its corner. In the narrowest window, in German too,
 /// nothing covers another thing: the project's name is cut, then goes.
 #[test]
 fn the_bar_has_its_parts_in_order_in_every_width() {
@@ -754,12 +754,14 @@ fn the_bar_has_its_parts_in_order_in_every_width() {
             h.run_steps(3);
             let s = crate::i18n::s;
             let mut names: Vec<String> = App::MENUS.iter().map(|(title, _)| crate::menu::access_key(s(title)).0).collect();
+            let help = names.pop().unwrap();
             names.push(crate::menu::access_key(s("menu-save-project")).0);
             names.push(h.state().undo_text().replace('&', ""));
             names.push(h.state().redo_text().replace('&', ""));
             if width > 1000.0 {
                 names.push(h.state().projects.title());
             }
+            names.extend([crate::menu::access_key(s("menu-preferences")).0, help]);
             names.push(crate::i18n::tf("window-update-button", &[("version", "10.10.10".into())]));
             names.push(format!("v{}", spline_airfoil_designer::VERSION));
             #[cfg(windows)]
@@ -779,11 +781,16 @@ fn the_bar_has_its_parts_in_order_in_every_width() {
 }
 
 /// The bar's icons do what their menu items do, and are not available with
-/// the items' reason.
+/// the items' reason; the gear opens Preferences.
 #[test]
 fn the_bars_icons_are_their_menu_items() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness();
+    h.run_steps(3);
+    h.get_by_label("Preferences...").click();
+    h.run_steps(3);
+    assert!(h.state().preferences.is_some());
+    h.state_mut().preferences = None;
     h.run_steps(3);
     let undo = |h: &Harness<'static, App>| h.state().undo_text().replace('&', "");
     let name = undo(&h);
@@ -2740,12 +2747,17 @@ fn menus_answer_their_access_keys() {
     key(&mut h, egui::Key::E, egui::Modifiers::ALT);
     h.run_steps(2);
     shot(&mut h, "p_edit_by_key");
-    assert!(h.query_by_label("Preferences...").is_some(), "Alt+E opens the Edit menu");
-    key(&mut h, egui::Key::E, egui::Modifiers::NONE);
+    assert!(menu_item(&h, "Align").is_some(), "Alt+E opens the Edit menu");
+    // Help is an icon, and answers its letter as the others.
+    key(&mut h, egui::Key::H, egui::Modifiers::ALT);
     h.run_steps(2);
-    assert!(h.state().preferences.is_some(), "E chooses Preferences...");
-    assert!(h.query_by_label("Preferences...").is_none(), "the menu closed");
-    h.state_mut().preferences = None;
+    shot(&mut h, "p_help_by_key");
+    assert!(menu_item(&h, "Align").is_none() && menu_item(&h, "Keyboard shortcuts").is_some(), "Alt+H opens the Help menu in its place");
+    key(&mut h, egui::Key::K, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().shortcuts.is_some(), "K chooses Keyboard shortcuts");
+    assert!(!egui::Popup::is_any_open(&h.ctx), "the menu closed");
+    h.state_mut().shortcuts = None;
     h.state_mut().store.set_recent_files(&["C:/airfoils/naca0012.dat".into()]);
     h.run_steps(2);
     key(&mut h, egui::Key::F, egui::Modifiers::ALT);
@@ -23601,17 +23613,17 @@ fn the_raised_item_of_a_menu_is_the_one_enter_chooses() {
     h.run_steps(3);
     key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
     h.run_steps(3);
-    let item = rects_of(&h, "Preferences...")[0];
+    let item = rects_of(&h, "Remove airfoil from project")[0];
     // (The pointer enters the window, then moves.)
     hover_at(&mut h, item.center() - egui::vec2(9.0, 0.0));
     hover_at(&mut h, item.center());
     h.run_steps(3);
-    assert!(focused(&h, "Preferences..."), "the item under the pointer has the keys");
+    assert!(focused(&h, "Remove airfoil from project"), "the item under the pointer has the keys");
     shot(&mut h, "menu_pointer_and_keys");
     assert_eq!(raised_items(&h, item), 1, "one item is raised");
     key(&mut h, egui::Key::ArrowUp, egui::Modifiers::NONE);
     h.run_steps(3);
-    assert!(!focused(&h, "Preferences..."), "Up moved from it");
+    assert!(!focused(&h, "Remove airfoil from project"), "Up moved from it");
     assert_eq!(raised_items(&h, item), 1, "with the pointer at rest one item is raised");
     // The entry of an open submenu, the pointer in the submenu.
     let align = rects_of(&h, "Align")[0];

@@ -358,7 +358,7 @@ fn the_reset_icons_of_preferences_say_why_they_are_dimmed() {
     h.state_mut().open_preferences();
     h.run_steps(3);
     assert_eq!(tooltips_at(&mut h, neutral), ["Reset to neutral grays"]);
-    assert_eq!(tooltips_at(&mut h, default), ["Reset to 350 milliseconds scrolling, 650 milliseconds zooming, and 170 milliseconds transitions"]);
+    assert_eq!(tooltips_at(&mut h, default), ["Reset to 350 milliseconds scrolling, 650 milliseconds zooming, and 175 milliseconds transitions"]);
 }
 
 /// Restoring says what comes back in the words the removal said it in.

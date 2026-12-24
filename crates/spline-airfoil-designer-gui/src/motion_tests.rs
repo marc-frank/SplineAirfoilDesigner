@@ -157,12 +157,17 @@ fn apart(h: &Harness<'static, App>, other: &[Vec<egui::Pos2>]) -> f32 {
 /// How far the curve on screen is from the curve `other`, wherever along it,
 /// at its farthest point: two runs place their points differently.
 fn off(h: &Harness<'static, App>, other: &[Vec<egui::Pos2>]) -> f32 {
+    between(&h.state().main_plot.drawn.curve, other)
+}
+
+/// How far `line` is from `other`, wherever along it, at its farthest point.
+fn between(line: &[Vec<egui::Pos2>], other: &[Vec<egui::Pos2>]) -> f32 {
     let nearest = |p: egui::Pos2| other.iter().flat_map(|s| s.windows(2)).map(|w| {
         let along = w[1] - w[0];
         let t = ((p - w[0]).dot(along) / along.length_sq().max(f32::MIN_POSITIVE)).clamp(0.0, 1.0);
         p.distance(w[0] + along * t)
     }).fold(f32::INFINITY, f32::min);
-    h.state().main_plot.drawn.curve.iter().flatten().map(|p| nearest(*p)).fold(0.0, f32::max)
+    line.iter().flatten().map(|p| nearest(*p)).fold(0.0, f32::max)
 }
 
 /// Another run chosen, the profile's curve and its comb go from the one
@@ -208,6 +213,101 @@ fn the_curve_of_another_run_goes_there_from_the_one_shown() {
         ends.push((first, second));
     }
     assert_eq!(ends[0], ends[1], "the same places with and without");
+}
+
+/// The trace goes along with the profile's curve: its curvature line and
+/// its stems from those shown to the other run's, and they end exactly
+/// where they would be without.
+#[test]
+fn the_trace_of_another_run_goes_there_from_the_one_shown() {
+    use crate::explorer::Row;
+    let mut ends = Vec::new();
+    for ms in [DEFAULT_TRANSITION_MS, 0] {
+        let mut h = moving(ms);
+        h.state_mut().set_trace_folded(false);
+        h.state_mut().settings.control_points.value.set(5);
+        h.run_steps(2);
+        h.state_mut().on_fit();
+        finish(&mut h);
+        h.run_steps(40);
+        let shown = h.state().shown_run().unwrap();
+        let line = |h: &Harness<'static, App>| h.state().trace.drawn.curve.clone();
+        let tips = |h: &Harness<'static, App>| h.state().trace.drawn.tips.clone();
+        let (second, second_tips) = (line(&h), tips(&h));
+        h.state_mut().select_run(Row::Run(shown - 1));
+        h.run_steps(40);
+        let (first, first_tips) = (line(&h), tips(&h));
+        let whole = between(&second, &first);
+        assert!(whole > 2.0 && !first_tips.is_empty(), "{whole}, {}", first_tips.len());
+        h.state_mut().select_run(Row::Run(shown));
+        h.run_steps(40);
+        assert_eq!((line(&h), tips(&h)), (second, second_tips), "it ends there");
+        h.state_mut().select_run(Row::Run(shown - 1));
+        let mut way = Vec::new();
+        let mut last = tips(&h);
+        let mut moved = 0;
+        for k in 0..frames(ms * 3 / 2) + 2 {
+            h.run_steps(1);
+            if k == 5 {
+                crate::ui_tests::shot(&mut h, &format!("trace_on_its_way_{ms}"));
+            }
+            way.push(between(&line(&h), &first));
+            moved += usize::from(tips(&h) != last);
+            last = tips(&h);
+        }
+        assert_eq!(way.iter().filter(|w| **w > 0.02 * whole && **w < 0.98 * whole).count() >= 5, ms > 0, "the line of {whole}: {way:?}");
+        assert_eq!(moved >= 5, ms > 0, "the stems moved {moved} times");
+        assert_eq!((line(&h), tips(&h)), (first.clone(), first_tips.clone()), "back where it was");
+        ends.push((first, first_tips));
+    }
+    assert_eq!(ends[0], ends[1], "the same places with and without");
+}
+
+/// Where the text `name` of `within` is painted, its page on its way or not.
+fn painted_at(h: &Harness<'static, App>, name: &str, within: fn(&App) -> egui::Rect) -> f32 {
+    let within = within(h.state()).expand(size::PAGE_SLIDE);
+    let texts = |c: &egui::epaint::ClippedShape| leaves(std::slice::from_ref(c)).into_iter().filter_map(|(s, _)| match s {
+        egui::Shape::Text(t) if t.galley.text() == name => Some(c.transform_after_tessellation * t.pos),
+        _ => None,
+    }).collect::<Vec<_>>();
+    h.output().shapes.iter().flat_map(texts).find(|pos| within.contains(*pos)).unwrap_or_else(|| panic!("{name:?} in {within:?}")).x
+}
+
+/// The page a tab chooses comes in from the side its tab lies on: Fitting
+/// and Mixing in the settings column and beside it, Report and Points, the
+/// log's rows, columns and chart. The tabs themselves stay.
+#[test]
+fn the_page_of_a_tab_slides_in_from_its_side() {
+    use crate::mixing::Mode;
+    type Set = fn(&mut App, bool);
+    type Text = (&'static str, fn(&App) -> egui::Rect);
+    // What chooses the right one of two (or the left), and a text of each.
+    let pages: [(&str, Set, Text, Text); 4] = [
+        ("the column", |app, right| app.set_mode(if right { Mode::Mixing } else { Mode::Fitting }), ("Curve", |app| app.sidebar_rect), ("Airfoils", |app| app.sidebar_rect)),
+        ("the sheets", |app, right| app.set_mode(if right { Mode::Mixing } else { Mode::Fitting }), ("Report", |app| app.regions.report.unwrap()), ("Add airfoils to mix", |app| app.regions.sheet)),
+        ("the report", |app, right| app.set_report_tab(usize::from(right)), ("Deviation", |app| app.regions.report.unwrap()), ("Control points", |app| app.regions.report.unwrap())),
+        ("the log", |app, right| app.explorer.grid.set_columns_view(&mut app.store, right), ("Airfoil", |app| app.regions.log.unwrap()), ("Airfoil", |app| app.regions.log.unwrap())),
+    ];
+    for ms in [DEFAULT_TRANSITION_MS, 0] {
+        let mut h = moving(ms);
+        for (what, set, left, right) in pages {
+            set(h.state_mut(), true);
+            h.run_steps(40);
+            let there = painted_at(&h, right.0, right.1);
+            set(h.state_mut(), false);
+            h.run_steps(40);
+            let here = painted_at(&h, left.0, left.1);
+            set(h.state_mut(), true);
+            goes(&mut h, what, ms, there + size::PAGE_SLIDE, there, |h| painted_at(h, right.0, right.1));
+            set(h.state_mut(), false);
+            goes(&mut h, what, ms, here - size::PAGE_SLIDE, here, |h| painted_at(h, left.0, left.1));
+            set(h.state_mut(), true);
+            h.run_steps(4);
+            crate::ui_tests::shot(&mut h, &format!("page_{}_{ms}", what.replace(' ', "_")));
+            set(h.state_mut(), false);
+            h.run_steps(40);
+        }
+    }
 }
 
 /// What is dragged does not trail behind: the mix's curve is where the
@@ -285,7 +385,7 @@ fn the_row_of_a_new_run_unfolds() {
 }
 
 /// The time of the transitions is the user's: it is among the others in
-/// Preferences, is kept, and is a sixth of a second to begin with.
+/// Preferences, is kept, and is the reset icon's to begin with.
 #[test]
 fn the_transitions_time_is_kept() {
     use egui_kittest::kittest::Queryable;

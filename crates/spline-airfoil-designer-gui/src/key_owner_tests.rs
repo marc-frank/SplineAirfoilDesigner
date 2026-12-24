@@ -366,7 +366,7 @@ fn the_arrows_of_a_menu_opened_by_its_key_stay_in_the_menu() {
     let before = (h.state().projects.selected.clone(), h.state().shown_run());
     alt(&mut h, egui::Key::E);
     h.run_steps(2);
-    assert!(shows(&h, "Preferences..."), "Alt+E opened Edit");
+    assert!(shows(&h, "Align"), "Alt+E opened Edit");
     for _ in 0..2 {
         key(&mut h, egui::Key::ArrowDown, NONE);
         h.run_steps(2);
@@ -374,7 +374,7 @@ fn the_arrows_of_a_menu_opened_by_its_key_stay_in_the_menu() {
     let after = (h.state().projects.selected.clone(), h.state().shown_run());
     assert_eq!(after, before, "the log behind the menu did not move");
     let focused = h.ctx.memory(|m| m.focused());
-    assert!(focused.is_some() && focused != Some(crate::log::table_focus()) && shows(&h, "Preferences..."), "an item of the open menu has the keys");
+    assert!(focused.is_some() && focused != Some(crate::log::table_focus()) && shows(&h, "Align"), "an item of the open menu has the keys");
     key(&mut h, egui::Key::Escape, NONE);
     h.run_steps(3);
     assert!(!egui::Popup::is_any_open(&h.ctx), "Esc closed the menu");

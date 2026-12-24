@@ -279,7 +279,7 @@ dialog-cad-scale-tip = Exported airfoil chord length in the chosen units
 prefs-temperature-tip = Tint interface grays cool (blue) or warm (sand); centered is neutral
 prefs-neutral-tip = Reset to neutral grays
 prefs-neutral-why = The grays are neutral
-prefs-motion-default-tip = Reset to 350 milliseconds scrolling, 650 milliseconds zooming, and 170 milliseconds transitions
+prefs-motion-default-tip = Reset to 350 milliseconds scrolling, 650 milliseconds zooming, and 175 milliseconds transitions
 prefs-motion-default-why = These are the default times
 
 ## Messages popover

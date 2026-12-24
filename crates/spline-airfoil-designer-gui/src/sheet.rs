@@ -312,13 +312,14 @@ impl App {
             self.convergence_seen = None;
             // The log says again which row is under the pointer.
             self.explorer.grid.hovered_row = None;
-            let rect = self.split_body(ui, body, &mut regions, table);
-            let (_, _, probe) = self.on_sheet();
-            let probed = (probe.pinned(), probe.hover);
-            {
+            let probed = self.page.show(ui, whole, self.palette.frame, |ui| {
+                let rect = self.split_body(ui, body, &mut regions, table);
+                let (_, _, probe) = self.on_sheet();
+                let probed = (probe.pinned(), probe.hover);
                 let _s = crate::perf::span("sheet");
                 sheet(self, ui, rect, &mut regions);
-            }
+                probed
+            });
             self.regions = regions;
             let fitting = self.mode == Mode::Fitting && self.fitting();
             let (trace, plot, probe) = self.on_sheet();
@@ -527,7 +528,13 @@ impl App {
     /// it has room beside it.
     fn main_sheet(&mut self, ui: &mut Ui, rect: Rect, sheet: f32, trace: SheetTrace, (folded, column_fits): (bool, bool), regions: &mut Regions) {
         let trace_tab = regions.trace_tab;
-        let Some(below) = self.sheet_title(ui, rect, regions, |app, ui, title| app.title_row(ui, title, folded, column_fits, trace_tab)) else { return };
+        let title_row = |app: &mut Self, ui: &mut Ui, title| app.title_row(ui, title, folded, column_fits, trace_tab);
+        self.sheet_page(ui, rect, regions, title_row, |app, ui, below, regions| app.sheet_below(ui, below, sheet, trace, regions));
+    }
+
+    /// What the tab of the sheet shows in `below` its title row, of a sheet
+    /// `sheet` tall.
+    fn sheet_below(&mut self, ui: &mut Ui, below: Rect, sheet: f32, trace: SheetTrace, regions: &mut Regions) {
         // Folded, the title row's tabs choose what the sheet shows.
         if matches!(self.sheet_tab, TAB_REPORT | TAB_POINTS) {
             self.trace.hide();
@@ -551,9 +558,16 @@ impl App {
     }
 
     /// The title row of the sheet in `rect`, of either view, as `title_row`
-    /// draws it. The room below it; none where the sheet is folded to its
-    /// title row.
-    pub(crate) fn sheet_title(&mut self, ui: &mut Ui, rect: Rect, regions: &mut Regions, title_row: impl FnOnce(&mut Self, &mut Ui, Rect)) -> Option<Rect> {
+    /// draws it, and in the room below it what `add` draws, the page of the
+    /// row's tab; nothing where the sheet is folded to its title row.
+    pub(crate) fn sheet_page<R>(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        regions: &mut Regions,
+        title_row: impl FnOnce(&mut Self, &mut Ui, Rect),
+        add: impl FnOnce(&mut Self, &mut Ui, Rect, &mut Regions) -> R,
+    ) -> Option<R> {
         let title = Rect::from_min_size(rect.min, egui::vec2(rect.width(), size::BAR_HEIGHT.min(rect.height())));
         regions.title = title;
         {
@@ -568,7 +582,9 @@ impl App {
             trace.hide();
             return None;
         }
-        Some(below)
+        let place = TAB_IDS.iter().position(|t| *t == self.sheet_tab).unwrap_or(0);
+        let page = crate::motion::page(ui.ctx(), egui::Id::unique("sheet_page"), place, place as f32);
+        Some(page.show(ui, below, self.palette.sheet, |ui| add(self, ui, below, regions)))
     }
 
     /// The plots of a sheet `sheet` tall, of either view, in `below` its

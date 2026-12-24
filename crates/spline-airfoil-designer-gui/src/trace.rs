@@ -210,9 +210,40 @@ pub struct TraceFacts {
     pub selected_points: Vec<usize>,
 }
 
+/// A line of the trace, by station: the stations and the values.
+type Marks = [Vec<f64>; 2];
+
+/// What the trace shows, to go on from to what it shows next: the
+/// deviations and their scale's end, and the curvature on its compressed
+/// scale with that scale's ends and reference.
+#[derive(Debug, Clone, Default)]
+struct Shown {
+    deviation: Marks,
+    range: f64,
+    curvature: Marks,
+    scale: [f64; 3],
+}
+
+/// The trace on its way with the profile's curve
+/// ([`MainPlot::on_its_way`]): since when, how far, and from what.
+struct Way {
+    start: f64,
+    at: f64,
+    from: Shown,
+}
+
+impl Way {
+    /// `to` at `station`, or as far there from where `line` was.
+    fn value(&self, line: &Marks, station: f64, to: f64) -> f64 {
+        egui::lerp(interp(station, &line[0], &line[1])..=to, self.at)
+    }
+}
+
 /// What the last frame drew (the tests read it).
 #[derive(Debug, Clone, Default)]
 pub struct Drawn {
+    /// The values drawn, which the next curve's go on from.
+    shown: Shown,
     pub id: Option<egui::Id>,
     pub rect: Option<Rect>,
     /// Each channel's title line and plot area, top to bottom.
@@ -869,6 +900,7 @@ pub struct Trace {
     compared_values: Option<ComparedValues>,
     /// How often the outline's shape was measured (the tests read it).
     pub shapes: usize,
+    way: Option<Way>,
     pub drawn: Drawn,
 }
 
@@ -887,6 +919,7 @@ impl Default for Trace {
             compared: None,
             compared_values: None,
             shapes: 0,
+            way: None,
             drawn: Drawn::default(),
         }
     }
@@ -1074,7 +1107,7 @@ impl Trace {
     /// The trace is not drawn (hidden, in another tab, or no room). A
     /// pinned probe stays: the profile and the Points table still show it.
     pub fn hide(&mut self) {
-        self.drawn = Drawn::default();
+        (self.drawn, self.way) = (Drawn::default(), None);
     }
 
     /// Data point `i`'s station, where the trace has measured the curve
@@ -1170,6 +1203,12 @@ impl Trace {
         let quantity = plot.comb.quantity;
         let curvature = channels.iter().any(|c| c.0 == Channel::Curvature);
         self.measure(ui, plot, probe, fitting || facts.live, curvature);
+        // A curve that goes to its place takes the trace along, from what
+        // the last frame showed.
+        self.way = plot.on_its_way().map(|(start, at)| match self.way.take() {
+            Some(way) if way.start == start => Way { at, ..way },
+            _ => Way { start, at, from: std::mem::take(&mut self.drawn.shown) },
+        });
         // The rectangles: each channel's title line and plot area, then the
         // axis row.
         let mut y = rect.top();
@@ -1417,7 +1456,7 @@ impl Trace {
                     let dots = measured.data_only || (self.data_curvature && quantity == Quantity::Curvature);
                     let compared: Vec<&[(f64, f64)]> = self.compared.iter().flat_map(|(_, l)| l.iter().map(|l| l.curvature.as_slice())).collect();
                     let compared = (compared.as_slice(), (ink, plot.compared_as_sources));
-                    paint_curvature(&painter, &clipped, p, area, measured, (line, compared), dots, provisional, (lo, hi), to_x, &mut drawn);
+                    paint_curvature(&painter, &clipped, p, area, measured, (line, compared), dots, provisional, (lo, hi), to_x, self.way.as_ref(), &mut drawn);
                 }
             }
         }
@@ -1563,6 +1602,10 @@ impl Trace {
             None => 1.15 * largest,
         };
         let range = if range.is_finite() && range > 0.0 { range } else { 1.0 };
+        let way = self.way.as_ref().filter(|w| !w.from.deviation[0].is_empty());
+        let range = way.map_or(range, |w| egui::lerp(w.from.range..=range, w.at));
+        // Where data point `i`'s stem ends.
+        let end = |i: usize| way.map_or(m.deviation[i], |w| w.value(&w.from.deviation, m.station[i], m.deviation[i]));
         let zero = area.center().y;
         let half = area.height() / 2.0 - 1.0;
         // The run's own marks end at the channel's edge; a compared run's
@@ -1594,6 +1637,8 @@ impl Trace {
         let beyond = |d: f64| facts.missed && limit.is_some_and(|t| !keeps_within(d.abs(), t));
         let (lo, hi) = (area.left() - 1.0, area.right() + 1.0);
         let measured = if m.deviation.len() == m.station.len() { m.order.as_slice() } else { &[] };
+        drawn.shown.deviation = [measured.iter().map(|&i| m.station[i]).collect(), measured.iter().map(|&i| end(i)).collect()];
+        drawn.shown.range = range;
         let stems: Vec<(usize, f32, f64)> = measured
             .iter()
             .map(|&i| (i, to_x(m.station[i]), m.deviation[i]))
@@ -1654,18 +1699,18 @@ impl Trace {
             k.checked_sub(1).is_some_and(|j| x - stems[j].1 < size::STEM_CROWD) || stems.get(k + 1).is_some_and(|s| s.1 - x < size::STEM_CROWD)
         };
         let mut columns: std::collections::BTreeMap<i32, (f64, f64, bool)> = std::collections::BTreeMap::new();
-        for (k, (_, x, d)) in stems.iter().enumerate() {
+        for (k, (i, x, d)) in stems.iter().enumerate() {
             if crowded(k) {
                 let c = columns.entry(x.floor() as i32).or_insert((0.0, 0.0, false));
-                c.0 = c.0.min(*d);
-                c.1 = c.1.max(*d);
+                c.0 = c.0.min(end(*i));
+                c.1 = c.1.max(end(*i));
                 c.2 |= beyond(*d);
                 continue;
             }
             let miss = beyond(*d);
             let (color, width, dot) = if miss { (p.alert, Line::Thick.width(), size::MISS_DOT) } else { (p.pencil, thin, size::STEM_DOT) };
             let x = on_pixels(*x, width);
-            let tip = Pos2::new(x, to_y(*d));
+            let tip = Pos2::new(x, to_y(end(*i)));
             clipped.line_segment([Pos2::new(x, zero), tip], Stroke::new(width, color));
             clipped.circle_filled(tip, dot / 2.0, color);
             drawn.tips.push(tip);
@@ -1742,7 +1787,7 @@ impl Trace {
                 }
             };
             let tag = Rect::from_min_size(corner, box_size);
-            let tip = Pos2::new(x, to_y(d));
+            let tip = Pos2::new(x, to_y(end(w)));
             let inset = size::CONTROL_RADIUS as f32;
             let from = if in_line.is_some() {
                 Pos2::new(x.clamp(tag.left() + inset, tag.right() - inset), tag.bottom())
@@ -2066,6 +2111,7 @@ fn paint_curvature(
     provisional: bool,
     (lo, hi): (f64, f64),
     to_x: impl Fn(f64) -> f32,
+    way: Option<&Way>,
     drawn: &mut Drawn,
 ) {
     let law = |v: f64| (v / m.reference).asinh();
@@ -2081,7 +2127,14 @@ fn paint_curvature(
         (low, high) = (-1.0, 1.0);
     }
     let pad = 0.06 * (high - low);
-    let (low, high) = (low - if low < 0.0 { pad } else { 0.0 }, high + if high > 0.0 { pad } else { 0.0 });
+    let scale = [low - if low < 0.0 { pad } else { 0.0 }, high + if high > 0.0 { pad } else { 0.0 }, m.reference];
+    let way = way.filter(|w| !w.from.curvature[0].is_empty());
+    let scale = way.map_or(scale, |w| std::array::from_fn(|k| egui::lerp(w.from.scale[k]..=scale[k], w.at)));
+    drawn.shown.scale = scale;
+    let [low, high, reference] = scale;
+    // The value `v` of this curve at a station, on the scale.
+    let of_curve = |s: f64, v: f64| way.map_or(law(v), |w| w.value(&w.from.curvature, s, law(v)));
+    let law = |v: f64| (v / reference).asinh();
     let to_y = |v: f64| area.bottom() - 1.0 - ((v - low) / (high - low)) as f32 * (area.height() - 2.0);
     let thin = Line::Thin.width();
     let font = FontId::proportional(typeface::MICRO);
@@ -2101,7 +2154,7 @@ fn paint_curvature(
     let listed = std::iter::once(0.0).chain(CURVATURE_TICKS.iter().flat_map(|v| [*v, -*v]));
     let mut ticks: Vec<f64> = listed.filter(|v| (low..=high).contains(&law(*v))).collect();
     if ticks.len() < LEAST_TICKS {
-        let mut round = round_values(m.reference * low.sinh(), m.reference * high.sinh(), area.height());
+        let mut round = round_values(reference * low.sinh(), reference * high.sinh(), area.height());
         round.sort_by(|a, b| b.abs().total_cmp(&a.abs()));
         ticks.extend(round);
     }
@@ -2121,7 +2174,13 @@ fn paint_curvature(
     paint_compared_lines(clipped, p, area, lines, ink, drawn);
     // The line.
     for (k, l) in line {
-        let points: Vec<Pos2> = l.iter().map(|(s, v)| Pos2::new(to_x(*s), to_y(law(*v)))).collect();
+        // Its ends looked up inside the section: at a junction the line
+        // before may jump.
+        let middle = l.first().zip(l.last()).map_or(0.0, |(a, b)| (a.0 + b.0) / 2.0);
+        let values: Vec<f64> = l.iter().map(|(s, v)| of_curve(s + 1e-9 * (middle - s), *v)).collect();
+        let points: Vec<Pos2> = l.iter().zip(&values).map(|((s, _), v)| Pos2::new(to_x(*s), to_y(*v))).collect();
+        drawn.shown.curvature[0].extend(l.iter().map(|(s, _)| s));
+        drawn.shown.curvature[1].extend(values);
         let stroke = Stroke::new(Line::Medium.width(), p.section(*k));
         if provisional {
             Line::LongDashed.draw(clipped, &points, Stroke::new(Line::Medium.width(), stroke.color));
@@ -2134,12 +2193,12 @@ fn paint_curvature(
     drawn.dashed = provisional && !line.is_empty();
     // The data's own curvature.
     for (s, v) in &data {
-        clipped.circle_filled(Pos2::new(to_x(*s), to_y(law(*v))), size::DATA_CURVATURE_DOT / 2.0, p.edge);
+        clipped.circle_filled(Pos2::new(to_x(*s), to_y(of_curve(*s, *v))), size::DATA_CURVATURE_DOT / 2.0, p.edge);
         drawn.data_dots += 1;
     }
     // The curvature points: extrema as dots, inflections as rings on zero.
     for (k, s, v) in m.extrema.iter().filter(|e| in_view(e.1)) {
-        clipped.circle_filled(Pos2::new(to_x(*s), to_y(law(*v))), size::EXTREMUM_DOT / 2.0, p.section(*k));
+        clipped.circle_filled(Pos2::new(to_x(*s), to_y(of_curve(*s, *v))), size::EXTREMUM_DOT / 2.0, p.section(*k));
         drawn.extrema += 1;
     }
     for (k, s) in m.inflections.iter().filter(|e| in_view(e.1)) {

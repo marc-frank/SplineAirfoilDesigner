@@ -50,7 +50,7 @@ fn keeps_files() -> bool {
 
 pub const DEFAULT_SCROLL_MS: u64 = 350;
 pub const DEFAULT_ZOOM_MS: u64 = 650;
-pub const DEFAULT_TRANSITION_MS: u64 = 170;
+pub const DEFAULT_TRANSITION_MS: u64 = 175;
 pub const MAX_MOTION_MS: u64 = 1000;
 
 /// What the drop overlay says of the files dragged over the window
@@ -124,6 +124,8 @@ pub struct App {
     pub scroll_ms: u64,
     pub zoom_ms: u64,
     pub transition_ms: u64,
+    /// How the project and the mode shown come in, this frame.
+    pub(crate) page: crate::motion::Page,
     #[cfg(windows)]
     pub wheel: std::sync::Arc<std::sync::Mutex<crate::logitech::Wheel>>,
     applied: Option<(ThemeMode, i32, u64, u64)>,
@@ -392,6 +394,7 @@ impl App {
             scroll_ms,
             zoom_ms,
             transition_ms,
+            page: Default::default(),
             #[cfg(windows)]
             wheel,
             applied: None,
@@ -578,7 +581,7 @@ impl App {
     /// up front, so a switch of the mode (by the user or by the system)
     /// only picks the other one and never draws a frame of the wrong
     /// widgets; the palette for painting is read from the mode egui shows.
-    /// A change made in the app (Edit > Preferences) is applied here, at the
+    /// A change made in the app (Preferences) is applied here, at the
     /// start of the next pass: egui gave this pass's root `ui` the style
     /// before it, so the root takes the new one too, and nothing drawn in
     /// this pass mixes the two.
@@ -1026,7 +1029,7 @@ impl App {
         if pressed(ctrl(Key::R)) && fitting_view {
             self.on_report();
         }
-        // Ctrl+, : Edit > Preferences, opened or brought to the front.
+        // Ctrl+, : Preferences, opened or brought to the front.
         if pressed(ctrl(Key::Comma)) {
             Command::Preferences.run(self, ctx);
         }
@@ -1310,7 +1313,8 @@ impl App {
         painter.galley(rect.min + pad, galley, p.ink);
     }
 
-    /// The menus of the bar, each its title's message and what makes it.
+    /// The menus of the bar, each its title's message and what makes it:
+    /// Help, the last, is an icon at the bar's right.
     pub(crate) const MENUS: [(&'static str, fn(&mut Self) -> Menu<Act>); 6] = [
         ("menu-file", Self::file_menu),
         ("menu-edit", Self::edit_menu),
@@ -1341,7 +1345,7 @@ impl App {
 
     /// Edit: Undo and Redo naming their step, Restore deleted runs with
     /// its count, the selected runs (in Mixing the selected mixes), the
-    /// airfoil, Align, and Preferences last.
+    /// airfoil, and Align last.
     fn edit_menu(&mut self) -> Menu<Act> {
         Menu::new()
             .commands(self, &[Command::Undo, Command::Redo, Command::RestoreDeleted])
@@ -1353,8 +1357,6 @@ impl App {
             // What the airfoils and their runs are shown on, all or selected.
             .submenu(s("menu-align"), self.align_edit_menu())
             .why_not(self.align_why_not(Scope::All))
-            .rule()
-            .commands(self, &[Command::Preferences])
     }
 
     /// Fit: Fit spline, Fit all airfoils, Fit the selected airfoils,
@@ -1779,6 +1781,10 @@ impl eframe::App for App {
             self.begin_mix_frame();
         }
         self.say_drop(&ctx);
+        // Once for the frame: a tab clicked in the column changes the mode
+        // while the old one is drawn.
+        let project = self.open_projects().position(|q| q.id == self.projects.id).unwrap_or(0);
+        self.page = crate::motion::page(&ctx, egui::Id::unique("page"), (self.projects.id, mixing), (2 * project + usize::from(mixing)) as f32);
         let sidebar = crate::perf::span("sidebar");
         match (self.column_open(&ctx) > 0.0, mixing) {
             (true, false) => self.sidebar(ui),

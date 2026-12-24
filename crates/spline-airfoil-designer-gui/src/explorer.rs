@@ -1901,6 +1901,13 @@ impl App {
         if widgets::segmented(ui, &p, &mut kind, &items, ui.available_width()) {
             self.set_point_kind(kind);
         }
+        let page = crate::motion::page(ui.ctx(), egui::Id::unique("points_page"), self.point_kind, self.point_kind as f32);
+        page.show(ui, ui.available_rect_before_wrap(), p.sheet, |ui| self.points_of_kind(ui));
+    }
+
+    /// The points of the kind chosen.
+    fn points_of_kind(&mut self, ui: &mut Ui) {
+        let p = self.palette.clone();
         let table = self.point_table(self.point_kind + 1);
         if !table.about.is_empty() {
             ui.add(egui::Label::new(RichText::new(table.about.clone()).color(p.pencil)).truncate());

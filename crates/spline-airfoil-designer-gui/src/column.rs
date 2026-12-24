@@ -77,13 +77,13 @@ impl App {
                 // As wide as the controls: at most two lines.
                 ui.add_space(size::CONTROL_GAP);
                 let galley = wrapped(ui, line, row.control.right() - row.label.left(), size::STATE_LINES, p.pencil);
-                ui.add(egui::Label::new(galley).selectable(false));
+                self.page.show(ui, ui.available_rect_before_wrap(), p.frame, |ui| ui.add(egui::Label::new(galley).selectable(false)));
                 asked
             });
             let [top, bottom] = size::COLUMN_AREA_PAD.map(|v| v as i8);
             let margin = egui::Margin { left: size::INSET as i8, right: size::INSET as i8, top, bottom };
             let area = egui::Panel::bottom("column_area").show_separator_line(false).frame(frame.inner_margin(margin)).show(ui, |ui| {
-                let given = area(self, ui);
+                let given = self.page.show(ui, ui.max_rect(), p.frame, |ui| area(self, ui));
                 (ui.min_rect().height(), given)
             });
             // The area takes the height of its content (a plan line grown
@@ -97,13 +97,13 @@ impl App {
             }
             ui.ctx().data_mut(|d| d.insert_temp(content, height));
             widgets::scroll_in_the_inset(ui);
-            let scrolled = egui::ScrollArea::vertical().id_salt(mode.value()).auto_shrink([false, false]).show(ui, |ui| {
+            let scrolled = self.page.show(ui, ui.available_rect_before_wrap(), p.frame, |ui| egui::ScrollArea::vertical().id_salt(mode.value()).auto_shrink([false, false]).show(ui, |ui| {
                 // Blocks and sections follow without gaps.
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let given = body(self, ui);
                 widgets::keys_into_view(ui);
                 given
-            });
+            }));
             LeftColumn { tools: head.inner, area: given, body: scrolled.inner }
         });
         self.sidebar_rect = if self.sidebar_visible { shown.response.rect } else { Rect::NOTHING };

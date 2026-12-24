@@ -1573,7 +1573,7 @@ impl App {
         self.dialog.is_some() || self.after_dialog.is_some()
     }
 
-    /// Edit > Preferences (Ctrl+,): opens Preferences; open already, it
+    /// Preferences (the bar's gear, Ctrl+,): opens Preferences; open already, it
     /// comes to the front with its first control taking the keys.
     pub fn open_preferences(&mut self) {
         match &mut self.preferences {
