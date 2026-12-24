@@ -165,7 +165,7 @@ fn spline_and_airfoil_files_match_python() {
         continuity: Some(vec!["G3".into()]),
     };
     assert_eq!(spline_data_text(&spline, Some(12)).unwrap(), data["spline_file"].as_str().unwrap());
-    let pts: Vec<Vec2> = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().rounded(41, 6);
+    let pts: Vec<Vec2> = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().rounded(41, 6);
     assert_eq!(airfoil_data_text(&pts, Some("NACA 2412"), Some(6)).unwrap(), data["dat_file"].as_str().unwrap());
 }
 

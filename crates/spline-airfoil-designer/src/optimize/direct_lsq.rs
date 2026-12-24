@@ -92,11 +92,11 @@ mod tests {
     use super::*;
     use crate::optimize::Unmonitored;
     use crate::Vec2;
-    use bspline_varpro::airfoil::Naca4;
+    use bspline_varpro::airfoil::Naca;
     use bspline_varpro::{open_uniform_knots, BSpline};
 
     fn naca2412(per_side: usize) -> Vec<Vec2> {
-        Naca4::new("2412", true).unwrap().rounded(per_side, 6)
+        Naca::new("2412", true).unwrap().rounded(per_side, 6)
     }
 
     /// The Direct LSQ control points of `points` moved by `shift`, moved back.
@@ -167,7 +167,7 @@ mod tests {
         assert!(apart(&here, &back) < 1e-7, "reversed: {:e}", apart(&here, &back));
         let curves: Vec<BSpline> =
             here.iter().map(|c| BSpline { degree: 5, knots: open_uniform_knots(5, c.len()).unwrap(), control_points: c.clone() }).collect();
-        let truth = Naca4::new("2412", true).unwrap().points(1001);
+        let truth = Naca::new("2412", true).unwrap().points(1001);
         let worst = bspline_varpro::diagnostics::distance_to_curves(&truth, &curves).into_iter().fold(0.0, f64::max);
         assert!(worst < 2e-4, "{worst:e}");
     }
@@ -193,7 +193,7 @@ mod tests {
             assert!(apart(&here, &back) < 5e-9, "free {free}, reversed: {:e}", apart(&here, &back));
             let curves: Vec<BSpline> =
                 here.iter().map(|c| BSpline { degree: 1, knots: open_uniform_knots(1, c.len()).unwrap(), control_points: c.clone() }).collect();
-            let truth = Naca4::new("2412", true).unwrap().points(1001);
+            let truth = Naca::new("2412", true).unwrap().points(1001);
             let worst = bspline_varpro::diagnostics::distance_to_curves(&truth, &curves).into_iter().fold(0.0, f64::max);
             assert!(worst < 2e-3, "free {free}: {worst:e}");
         }

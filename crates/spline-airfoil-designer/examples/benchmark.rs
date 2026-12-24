@@ -7,7 +7,7 @@
 
 use web_time::Instant;
 
-use spline_airfoil_designer::bspline_varpro::airfoil::Naca4;
+use spline_airfoil_designer::bspline_varpro::airfoil::Naca;
 use spline_airfoil_designer::bspline_varpro::KnotPlacement;
 use spline_airfoil_designer::geometry::AirfoilData;
 use spline_airfoil_designer::models::{Junction, OptimizationConfig, OptimizerType, SplineConfig};
@@ -15,7 +15,7 @@ use spline_airfoil_designer::optimize::{continuity_set, run_optimization, Unmoni
 use spline_airfoil_designer::Vec2;
 
 fn airfoil(code: &str, per_side: usize) -> AirfoilData {
-    let points: Vec<Vec2> = Naca4::new(code, true).unwrap().rounded(per_side, 6);
+    let points: Vec<Vec2> = Naca::new(code, true).unwrap().rounded(per_side, 6);
     AirfoilData::new(points, 2, &format!("NACA{code}.dat"), &format!("NACA{code}"), 6).unwrap()
 }
 

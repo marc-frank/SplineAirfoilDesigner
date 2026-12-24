@@ -14,7 +14,7 @@ use spline_airfoil_designer::project::{AirfoilKey, AlignTo, Origin, ProjectAirfo
 use crate::app::App;
 use crate::grid::Grid;
 use crate::i18n;
-use crate::runs::{compare, row, Cell, XAxis, COLUMNS, CONTROL_POINTS_COLUMN, RMS_DEVIATION_COLUMN};
+use crate::runs::{compare, lamp_cell, row, search_attention, Cell, XAxis, COLUMNS, CONTROL_POINTS_COLUMN, LAMP_COLUMN, RMS_DEVIATION_COLUMN};
 use crate::theme::{size, Palette};
 use crate::widgets;
 
@@ -1055,6 +1055,7 @@ impl App {
         // Sorted by its number: Search 2 before Search 10.
         let name = i18n::tf("runlog-search-name", &[("search", search.number.into())]);
         cells[0] = (Cell::Keyed(search.number.into(), name.clone()), name);
+        cells[LAMP_COLUMN] = lamp_cell(search_attention(search));
         Some(cells)
     }
 

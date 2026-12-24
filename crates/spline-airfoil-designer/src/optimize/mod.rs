@@ -565,10 +565,10 @@ pub fn fitted_counts(config: &SplineConfig, options: &OptimizationConfig, airfoi
 pub(crate) mod tests {
     use super::*;
     use crate::geometry::Place;
-    use bspline_varpro::airfoil::Naca4;
+    use bspline_varpro::airfoil::Naca;
 
     pub fn naca2412() -> AirfoilData {
-        let points: Vec<Vec2> = Naca4::new("2412", true).unwrap().rounded(81, 6);
+        let points: Vec<Vec2> = Naca::new("2412", true).unwrap().rounded(81, 6);
         AirfoilData::new(points, 2, "naca2412", "NACA 2412", 6).unwrap()
     }
 
@@ -1246,7 +1246,7 @@ pub(crate) mod tests {
     /// 4.6e-7.
     #[test]
     fn a_symmetric_outline_without_a_nose_point_is_fitted_symmetrically() {
-        let with_nose = Naca4::new("0012", true).unwrap().points(81);
+        let with_nose = Naca::new("0012", true).unwrap().points(81);
         let mut without = with_nose.clone();
         without.remove(80);
         let back: Vec<Vec2> = without.iter().rev().copied().collect();

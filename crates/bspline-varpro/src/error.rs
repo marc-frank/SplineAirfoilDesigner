@@ -86,8 +86,10 @@ pub enum Error {
     Tolerance,
     #[error("max_iterations must be at least 1.")]
     MaxIterations,
-    #[error("NACA 4-digit code must have four digits.")]
+    #[error("NACA code must have four or five digits.")]
     NacaDigits,
+    #[error("In a five-digit NACA code, digit 2 must be 1 to 5 before 0, or 2 to 5 before 1.")]
+    NacaCamberLine,
     #[error("Need at least two points per side.")]
     PointsPerSide,
     #[error("Leading edge found at an end; expected an airfoil (TE -> LE -> TE).")]

@@ -323,14 +323,14 @@ impl Sweep {
     }
 
     /// The names of the project's airfoils and their files, and the mix's
-    /// (blended from its airfoils' names): data.
-    fn learn_names(&mut self, h: &Harness<'static, App>) {
+    /// (by its shape): data.
+    fn learn_names(&mut self, h: &mut Harness<'static, App>) {
         if let Some(name) = h.state().projects.path.as_ref().and_then(|p| p.file_name()) {
             self.names.insert(name.to_string_lossy().into_owned());
         }
-        let blended = h.state().blended_mix_name();
-        if !blended.is_empty() {
-            self.names.insert(blended);
+        let by_shape = h.state_mut().mix_shape_name();
+        if !by_shape.is_empty() {
+            self.names.insert(by_shape);
         }
         for airfoil in h.state().projects.airfoils() {
             for name in [&airfoil.outline.name, &airfoil.outline.filename] {
@@ -616,7 +616,7 @@ const WITH_MISTAKES: &str = "t\n1 0\n0.75 0.03\n0.5 0.05\n0.25 0.055\n0.1 0.04\n
 
 /// NACA 2412 as an airfoil file of `per_side` points a side.
 fn naca_file(per_side: usize) -> String {
-    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap();
+    let naca = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap();
     let mut text = String::from("fixture\n");
     for p in naca.points(per_side) {
         text.push_str(&format!("{:.6} {:.6}\n", p.x, p.y));
@@ -649,7 +649,7 @@ fn says_everything(name: &str) {
         part(&mut h, &mut s, dir.path(), PSEUDO_SIZE);
     }
     // Data: the airfoils and files of the walk.
-    s.learn_names(&h);
+    s.learn_names(&mut h);
     for name in [env!("CARGO_PKG_LICENSE"), "qqqq", "9x", "99999"] {
         s.names.insert(name.to_string());
     }

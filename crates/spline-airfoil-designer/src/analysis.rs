@@ -804,7 +804,7 @@ mod tests {
         use crate::runs_table::{row, Cell, Of, COLUMNS};
         for (scale, offset) in [(1.0, 0.0), (1000.0, 0.0), (1.0, 500.0)] {
             let points: Vec<Vec2> =
-                bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(81).iter().map(|p| p * scale + Vec2::new(offset, -offset)).collect();
+                bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(81).iter().map(|p| p * scale + Vec2::new(offset, -offset)).collect();
             let airfoil = crate::geometry::AirfoilData::new(points, 2, "", "", 12).unwrap();
             let fit = to_fit(run_optimization(&SplineConfig::default(), &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), 5);
             let curves = fit.curves();
@@ -983,7 +983,7 @@ mod tests {
 
         // A cambered airfoil whose lower side turns from convex at the nose
         // to concave: one inflection, on the lower side.
-        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new("6409", true).unwrap().rounded(81, 6);
+        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca::new("6409", true).unwrap().rounded(81, 6);
         let airfoil = crate::geometry::AirfoilData::new(points, 2, "naca6409", "NACA 6409", 6).unwrap();
         let reference = crate::optimize::tests::reference_config();
         let fit = to_fit(run_optimization(&reference, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), 5);
@@ -1034,7 +1034,7 @@ mod tests {
     }
 
     fn curvature_measures_are_the_same_reversed(digits: &str, degree: usize, sections: usize, count: usize, inflections: usize) {
-        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new(digits, true).unwrap().rounded(41, 6);
+        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca::new(digits, true).unwrap().rounded(41, 6);
         let back: Vec<Vec2> = points.iter().rev().copied().collect();
         let config = SplineConfig { degree, num_sections: sections, num_control_points: count, ..Default::default() };
         let fitted = |points: Vec<Vec2>| {
@@ -1066,7 +1066,7 @@ mod tests {
 
     /// A NACA 0012 of 81 points and a fit of it.
     fn naca0012_fit() -> (crate::geometry::AirfoilData, FitResult) {
-        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().rounded(41, 6);
+        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca::new("0012", true).unwrap().rounded(41, 6);
         let airfoil = crate::geometry::AirfoilData::new(points, 2, "naca0012", "NACA 0012", 6).unwrap();
         let config = SplineConfig { num_control_points: 8, ..Default::default() };
         let fit = to_fit(run_optimization(&config, &OptimizationConfig::default(), &airfoil, &mut Unmonitored).unwrap(), config.degree);
@@ -1232,7 +1232,7 @@ mod tests {
     /// -0.0258 % one way round, +0.0258 % the other.
     #[test]
     fn a_symmetric_fit_has_no_camber_either_way() {
-        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().rounded(81, 6);
+        let points: Vec<Vec2> = bspline_varpro::airfoil::Naca::new("0012", true).unwrap().rounded(81, 6);
         let config = SplineConfig { continuity: Junction::C0, ..Default::default() };
         let options = OptimizationConfig { optimizer: crate::models::OptimizerType::DirectLsq, ..Default::default() };
         let reversed: Vec<Vec2> = points.iter().rev().copied().collect();

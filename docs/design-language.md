@@ -1083,7 +1083,10 @@ action, measured and drawn by `Menu::show`.
   that do what their items do and are not available with the items'
   reason; the open projects as tabs. At the right, from left to right: a
   gear icon for Preferences ("Preferences... (Ctrl+,)"); a question mark
-  in a circle for the Help menu ("Help (Alt+H)"); a newer release, the
+  in a circle for the Help menu ("Help (Alt+H)"); the GitHub cat's head
+  ("SplineAirfoilDesigner on GitHub"), opening the project's page (left out
+  where the bar has no room for it); a newer
+  release, the
   one button of the bar with a border, as it is the one thing there that
   is news; and the version. A rule stands between the groups at the left.
   **A project's tab**
@@ -1263,7 +1266,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   (listing them on hover: a label, not a button). View > Run log, Ctrl+Shift+E and the
   status line's chevron hide and show it too.
 - **Tokens** (`widgets::token`): 26 tall on `raised`, their text and an ×
-  (named "Remove ..."). Not first, then each column filter in the
+  (named "Remove ..."). Not first, then the warnings filter ("Warnings:
+  Tolerance missed"), then each column filter in the
   columns' order, then each bare comparison: a comparison in the field
   compares the RMS deviation, and Enter makes it a token that says so
   ("RMS deviation > 1e-05", its number with as many digits as say it
@@ -1351,7 +1355,13 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   alike, "12" beside Sections, else each section's, "13, 12", and sorts by
   the total of the sections); a saved order wins, a column it lacks
   following the one before it in the first order. The gutter (18), Run and
-  Airfoil are pinned. A column is as wide as its widest cell or its head
+  Airfoil are pinned. The gutter's head (`lamps_head`) has no name: it
+  always shows a funnel (`Glyph::Filter`) in pencil, in ink while pointed
+  at, open or filtered (then `Glyph::FilterFilled`), tooltip "Filter by
+  warning"; sorted by the lamps, the sort triangle stands under it, and a
+  click opens the column popup for Warnings (the list of mixes has no
+  lamps and no such head). Initial sort is Airfoil ascending. A column is
+  as wide as its widest cell or its head
   with the triangle and funnel's room; the Airfoil column gives way to
   the widest head of the columns that scroll (`Grid::lay`), so that
   each can be scrolled into view, a longer name cut with an ellipsis and
@@ -1543,9 +1553,10 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   airfoils are listed: one differs from nothing and keeps every row.
   Where it hides every row, "These runs do not differ in the columns
   shown." stands in their place, in pencil.
-  The run numbers stand in the head row and have no name among the heads:
-  a right-click on the corner opens their menu, "Sort by run" (in the list
-  of the mixes "Sort by number") over the items of a head's.
+  The run numbers stand in the head row and have no name among the heads,
+  nor do the lamps: a right-click on the corner opens their menu, "Sort by
+  run" and "Filter by warning" (in the list of the mixes, which has no
+  lamps, "Sort by number" alone) over the items of a head's.
   The shown run's column has the ink bar
   along the top of its ground (short of the corners, sliding with its
   selection ground when selected alone, `grid::Mark`) and its number in
@@ -1627,7 +1638,8 @@ cost 0.3 to 0.7 s (`perf_tests`, the frame times of the real window).
   pencil under it; Keep matching (Enter) and Add matching (Shift+Enter);
   "All values" (tristate) with its count; then the values in rows of 22,
   ten before it scrolls, each with how many rows hold it, "Not used"
-  among them, profiles in the Airfoil column's; a value too long for the
+  among them ("No warning" for Warnings, where each occurring warning draws
+  its lamp beside the count), profiles in the Airfoil column's; a value too long for the
   room before these is cut with an ellipsis and whole on hover. While a condition is typed
   the values it rules out show unchecked, in pencil; the table is filtered
   once it is kept. A click outside, a sort button and Enter on another
@@ -1710,8 +1722,8 @@ tool and spend no new tokens: the radar chart is its one bold element.
   hide chevron: the head row (30) with the tabs, a state line under them
   in pencil ("3 airfoils, degree 5, 2 sections, C3"). Four groups in the
   settings grid, with no rules between them: Spline group (its dropdown) and Name (a
-  text field whose hint, in pencil, is the name blended from the
-  airfoils' names by weight; what is typed replaces it until the field is
+  text field whose hint, in pencil, is the name by the mix's shape, such as
+  "SAD 13.2-30-2.8-40"; what is typed replaces it until the field is
   cleared) as label rows, their controls in the control column, as wide
   as every control of the column; Weights, its head in Base Bold with
   Equal weights (`Equal`, a flat icon) in the slot, then, `LABEL_GAP`
@@ -1988,8 +2000,9 @@ are filled.
   mix in its bar row), the bin as it deletes a run in the log. **A padlock locks** (`Lock`) a weight of the mix, an icon toggle
   raised while on; **an equals sign** (`Equal`) gives the unlocked weights
   equal shares (the mix column's Weights head).
-- **A gear opens Preferences, a question mark in a circle opens Help**
-  (`Glyph::Gear`, `Help`), at the right of the window's bar.
+- **A gear opens Preferences, a question mark in a circle opens Help, and
+  the GitHub cat's head opens the project's page** (`Glyph::Gear`, `Help`,
+  `GitHub`), at the right of the window's bar.
 - Text symbols are limited to → (from one value to the next), Greek
   letters for maths (κ, dκ/ds) and × between numbers ("2 × 10").
 
@@ -2128,7 +2141,7 @@ Every dialog is built from one kit:
 
 | Dialog | Width | What it holds |
 |---|---|---|
-| New NACA airfoil | 320 | the digits decoded as typed ("NACA 2412: 2% camber at 40% chord, 12% thick."), in two lines at most, whose room is kept; the profile in the log's thin ink line, true to scale and as large as fits in 280 x 60, with the chord (the chord alone without four digits); Digits, Points per side with its total, Trailing edge; Create waits for four digits |
+| New NACA airfoil | 320 | the digits decoded as typed ("NACA 2412: 2% camber at 40% chord, 12% thick.", or five digits such as "NACA 23012: design lift coefficient 0.3, max camber at 15% chord, 12% thick."), in two lines at most, whose room is kept; the profile in the log's thin ink line, true to scale and as large as fits in 280 x 60, with the chord (the chord alone without a valid four- or five-digit code); Digits, Points per side with its total, Trailing edge; Create waits for a valid four- or five-digit code |
 | Export CAD | 420 | Format and Units as segmented choices, the format in full under it, Chord (of the exported airfoil, in those units) with what it multiplies the coordinates by ("The coordinates are multiplied by 0.25" for a chord of 1000 in the file), the two checkboxes |
 | Save fitted airfoil | 380 | the curve written with its run, as Export CAD names it, Points per side with its total, then the file dialog (Choose file...) |
 | Preferences | 440 | Appearance (Mode, Temperature, the reset icon Neutral, Language), Motion (Scrolling, Zooming, Transitions, the reset icon Default), Runs (Profiles); a reset icon with nothing to reset says so ("The grays are neutral", "These are the default times"); applied as they change; Close only. The temperature slider steps 5 with Left and Right, 25 with Page Up and Page Down, goes to its ends with Home and End and to neutral with 0; the pointer within 4 of the middle gives neutral |

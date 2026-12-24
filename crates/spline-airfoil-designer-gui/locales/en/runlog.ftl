@@ -361,6 +361,13 @@ runlog-token-some-values = { $column }: { $kept } of { $all } values
 ## The rows and the Columns view
 
 runlog-not-used = Not used
+# The lamps left of the Run column: their name in a token and a menu, the
+# tooltip of their funnel, a row without one, and the lamp of a run whose
+# max deviation exceeds the tolerance.
+runlog-warnings = Warnings
+runlog-filter-warnings = Filter by warning
+runlog-no-warning = No warning
+runlog-warning-missed = Tolerance missed
 runlog-not-used-tip = Not used by this run
 # A chevron's tooltip; $key the key that does the same.
 runlog-hide-search-runs = Hide the runs of this search ({ $key }), with Ctrl of all searches

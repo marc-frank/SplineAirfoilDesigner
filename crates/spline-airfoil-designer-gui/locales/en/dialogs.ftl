@@ -174,20 +174,26 @@ dialogs-naca-title = New NACA airfoil
 dialogs-naca-create = Create NACA { $code }
 dialogs-naca-create-airfoil = Create NACA airfoil
 dialogs-naca-digits = Digits
-dialogs-naca-digits-tip = Four digits: max camber (% chord), camber position (tenths of chord), and thickness (% chord). Example: 2412 has 2% camber at 40% chord and 12% thickness; 0012 is symmetric.
+dialogs-naca-digits-tip =
+    Four digits (such as 2412): max camber (% chord), its position (steps of 10%), and thickness (% chord).
+    Five digits (such as 23012): design lift coefficient (steps of { $lift }), camber position (steps of 5%), 0 simple or 1 reflexed, and thickness (% chord).
 dialogs-trailing-edge = Trailing edge
 dialogs-naca-closed = Closed
 dialogs-naca-open = Open
-dialogs-naca-why = Type four digits, such as 2412 or 0012
+dialogs-naca-why = Type four or five digits, such as 2412 or 23012
 # The digits decoded: $camber in percent of the chord at $position percent
 # of it, $thickness in percent.
-dialogs-naca-type-digits = The digits are the camber, its position and the thickness.
+dialogs-naca-type-digits = Four or five digits set the camber line and the thickness.
 dialogs-naca-flat = NACA { $code }: no thickness and no camber, a flat line along the chord.
 dialogs-naca-camber-line = NACA { $code }: no thickness, only the camber line of { $camber }% at { $position }% chord.
 dialogs-naca-symmetric = NACA { $code }: symmetric, { $thickness }% thick.
 dialogs-naca-symmetric-position = NACA { $code }: symmetric, { $thickness }% thick. The position digit has no effect without camber.
 dialogs-naca-symmetric-camber = NACA { $code }: symmetric, { $thickness }% thick. Camber of { $camber }% needs a second digit of 1 to 9.
 dialogs-naca-cambered = NACA { $code }: { $camber }% camber at { $position }% chord, { $thickness }% thick.
+# Five digits: $lift the design lift coefficient ("0.3").
+dialogs-naca-lift = NACA { $code }: design lift coefficient { $lift }, max camber at { $position }% chord, { $thickness }% thick.
+dialogs-naca-lift-reflexed = NACA { $code }: design lift coefficient { $lift }, reflexed, camber at { $position }% chord, { $thickness }% thick.
+dialogs-naca-lift-line = NACA { $code }: no thickness, camber line of design lift { $lift }, max camber at { $position }% chord.
 
 ## Export CAD
 

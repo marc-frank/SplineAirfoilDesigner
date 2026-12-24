@@ -66,6 +66,9 @@ pub(crate) struct Spec {
     /// Only differences ("{store}/only_differences").
     pub store: &'static str,
     pub columns: usize,
+    /// The column whose cells say what the lamps in the gutter show: never
+    /// among those shown, its head is the gutter's.
+    pub lamps: Option<usize>,
     /// A column's key in the kept settings, in English.
     pub key: fn(usize) -> &'static str,
     /// A column's name and its tooltip ("" where it has none) as the window
@@ -115,6 +118,12 @@ impl Spec {
     /// (design language, The log: Keys).
     pub fn focus(&self) -> egui::Id {
         egui::Id::unique((self.id, "table_focus"))
+    }
+
+    /// What an empty cell of `column` is called: not used, of the lamps no
+    /// warning.
+    fn empty_text(&self, column: usize) -> &'static str {
+        i18n::s(if self.lamps == Some(column) { "runlog-no-warning" } else { self.texts.unused })
     }
 
     /// A column's head (in the Columns view, a row's name).
@@ -362,14 +371,14 @@ impl<R: RowKey> Grid<R> {
     }
 
     /// The tokens of the filters, whose columns' say `said`: Not first, then
-    /// the column filters in the order of the columns, then the bare
+    /// the lamps' and the column filters in the order of the columns, then the bare
     /// comparisons.
     pub fn tokens(&self, said: &BTreeMap<usize, String>) -> Vec<Token> {
         let mut tokens: Vec<Token> = Vec::new();
         if self.filters.invert {
             tokens.push(Token::Not);
         }
-        for c in &self.order {
+        for c in self.spec.lamps.iter().chain(&self.order) {
             if let Some(text) = said.get(c) {
                 tokens.push(Token::Column(*c, text.clone()));
             }
@@ -920,6 +929,7 @@ impl<R: RowKey> Grid<R> {
         let mut asked = None;
         let mut run_head = (Rect::NOTHING, Rect::NOTHING);
         let mut x = area.left() + size::GUTTER;
+        self.lamps_head(ui, p, Rect::from_min_max(head.min, egui::pos2(x, head.bottom())));
         for &c in pinned {
             let rect = Rect::from_min_size(egui::pos2(x, head.top()), egui::vec2(w(c), HEAD));
             x += w(c);
@@ -976,6 +986,50 @@ impl<R: RowKey> Grid<R> {
             run_head,
             rest: Rect::from_min_max(egui::pos2(area.left(), below), area.max),
             place: Place::Down { top: body.top() - drawn.y, rows },
+        }
+    }
+
+    /// What a screen reader calls the head of `column`: "Degree column,
+    /// sorted ascending, filtered".
+    fn head_name(&self, column: usize) -> String {
+        let sort = match self.sort {
+            (c, _) if c != column => "none",
+            (_, true) => "up",
+            (_, false) => "down",
+        };
+        let filtered = if self.filters.excluded.contains_key(&column) { "yes" } else { "no" };
+        i18n::tf("runlog-head-name", &[("column", (self.spec.label)(column).into()), ("sort", sort.into()), ("filtered", filtered.into())])
+    }
+
+    /// The head of the gutter: no name, so its funnel always shows, in
+    /// pencil until it filters or is pointed at. A click, Enter or Space
+    /// opens the filter of the lamps; sorted by them, the triangle stands
+    /// under the funnel.
+    fn lamps_head(&mut self, ui: &Ui, p: &Palette, rect: Rect) {
+        let Some(column) = self.spec.lamps else { return };
+        let filtered = self.filters.excluded.contains_key(&column);
+        let response = ui.interact(rect, self.spec.head_id(column), Sense::click());
+        let open = self.popup.as_ref().is_some_and(|popup| popup.column == column);
+        let block = rect.shrink2(egui::vec2(0.0, size::TRACK_INSET));
+        let lit = open || response.hovered();
+        if lit {
+            ui.painter().rect_filled(block, widgets::control_radius(), p.selected);
+            self.shaded = Some((column, block));
+        }
+        let sorted = (self.sort.0 == column).then_some(self.sort.1);
+        let lift = if sorted.is_some() { size::SORT_TRIANGLE / 2.0 + 1.0 } else { 0.0 };
+        let glyph = if filtered { Glyph::FilterFilled } else { Glyph::Filter };
+        glyph.paint(ui.painter(), block.center() - egui::vec2(0.0, lift), size::GLYPH, if filtered || lit { p.ink } else { p.pencil });
+        if let Some(ascending) = sorted {
+            let glyph = if ascending { Glyph::SortUp } else { Glyph::SortDown };
+            glyph.paint(ui.painter(), egui::pos2(block.center().x, block.bottom() - size::SORT_TRIANGLE), size::GLYPH, p.ink);
+        }
+        if response.has_focus() {
+            ui.painter().add(widgets::focus_border(p, block, widgets::control_radius(), if lit { p.selected } else { p.sheet }));
+        }
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, self.head_name(column)));
+        if response.on_hover_text((self.spec.help)(column)).clicked() {
+            self.toggle_popup(column, rect);
         }
     }
 
@@ -1063,13 +1117,7 @@ impl<R: RowKey> Grid<R> {
             }
         }
         response.widget_info(|| {
-            let sort = match sorted {
-                Some(true) => "up",
-                Some(false) => "down",
-                None => "none",
-            };
-            let args = [("column", (self.spec.label)(column).into()), ("sort", sort.into()), ("filtered", if filtered { "yes" } else { "no" }.into())];
-            egui::WidgetInfo::labeled(egui::Role::Button, true, i18n::tf("runlog-head-name", &args))
+            egui::WidgetInfo::labeled(egui::Role::Button, true, self.head_name(column))
         });
         let tooltip = (self.spec.help)(column);
         let response = if tooltip.is_empty() { response } else { response.on_hover_text(tooltip) };
@@ -1097,11 +1145,18 @@ impl<R: RowKey> Grid<R> {
 
     /// The menu of the Columns view's corner, which stands for the head of
     /// the run numbers, whose own row holds the numbers: to sort by them,
-    /// as a click on another column's name does, and what a head's menu has.
+    /// as a click on another column's name does, the filter of the lamps,
+    /// which have no row, and what a head's menu has.
     fn corner_menu(&self, corner: Rect) -> Menu<GridAct<R>> {
         let column = i18n::clause((self.spec.label)(RUN_COLUMN));
-        let sort: Menu<GridAct<R>> = Menu::new().item(i18n::tf("runlog-sort-by", &[("column", column.into())]), "", Box::new(|grid, _| Some(grid.sort_by(RUN_COLUMN))));
-        self.head_menu(sort.rule(), RUN_COLUMN, corner)
+        let mut menu: Menu<GridAct<R>> = Menu::new().item(i18n::tf("runlog-sort-by", &[("column", column.into())]), "", Box::new(|grid, _| Some(grid.sort_by(RUN_COLUMN))));
+        if let Some(lamps) = self.spec.lamps {
+            menu = menu.item((self.spec.help)(lamps), "", Box::new(move |grid, _| {
+                grid.open_popup(lamps, corner);
+                None
+            }));
+        }
+        self.head_menu(menu.rule(), RUN_COLUMN, corner)
     }
 
     /// `menu` with the items of the menu of `column`'s head, whose
@@ -1271,7 +1326,7 @@ impl<R: RowKey> Grid<R> {
         if filters.comparisons.pop().is_some() {
             return true;
         }
-        let last = self.order.iter().rev().copied().find(|c| filters.excluded.contains_key(c));
+        let last = self.order.iter().rev().chain(&self.spec.lamps).copied().find(|c| filters.excluded.contains_key(c));
         if let Some(c) = last {
             filters.excluded.remove(&c);
             filters.said.remove(&c);
@@ -1471,7 +1526,7 @@ impl<R: RowKey> Grid<R> {
                 widgets::scrolled_controls(&mut inside, area, ROW, values.len(), |ui, k| {
                     let v = &values[k];
                     let mut checked = !shown_excluded.contains(v.key());
-                    let text = if v.text.is_empty() { i18n::s(self.spec.texts.unused) } else { v.text.as_str() };
+                    let text = if v.text.is_empty() { self.spec.empty_text(column) } else { v.text.as_str() };
                     let color = if ruled_out.contains(v.key()) { p.pencil } else { p.ink };
                     let (row, hover) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), Sense::hover());
                     if hover.hovered() {
@@ -1488,6 +1543,12 @@ impl<R: RowKey> Grid<R> {
                         end = at.left() - size::LABEL_GAP;
                         (outline, at)
                     });
+                    // A warning's lamp, where the profile would be.
+                    let lamp = Attention::ALL.into_iter().find(|lamp| self.spec.lamps == Some(column) && lamp.label() == v.text);
+                    if let Some(lamp) = lamp {
+                        lamp.glyph().paint_lamp(ui.painter(), p, egui::pos2(end - size::LAMP / 2.0, row.center().y));
+                        end -= size::LAMP + size::LABEL_GAP;
+                    }
                     let most = end - cell.cursor().left();
                     if widgets::cut_checkbox(&mut cell, p, &mut checked, RichText::new(text).color(color), most).changed() {
                         popup.keep(false, &mut said);
@@ -1936,7 +1997,7 @@ pub(crate) fn token_text(spec: &Spec, column: usize, said: Option<&String>, excl
         let words: Vec<String> = parse_filter(condition).iter().map(comparison_words).collect();
         return format!("{name} {}", words.join(" "));
     }
-    let shown = |text: &String| if text.is_empty() { i18n::t(spec.texts.unused) } else { text.clone() };
+    let shown = |text: &String| if text.is_empty() { spec.empty_text(column).to_string() } else { text.clone() };
     let kept: Vec<String> = all.iter().filter(|(v, _)| !excluded.contains(*v)).map(|(_, text)| shown(text)).collect();
     // (One no row holds any more, as it was left out.)
     let out: Vec<String> = excluded.iter().map(|v| shown(all.get(v).unwrap_or(v))).collect();

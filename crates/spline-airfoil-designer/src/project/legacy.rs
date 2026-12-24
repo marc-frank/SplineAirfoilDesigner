@@ -1284,7 +1284,7 @@ mod tests {
 
     /// A project of one airfoil and one run.
     fn project() -> ProjectFile {
-        let pts = bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(11);
+        let pts = bspline_varpro::airfoil::Naca::new("0012", true).unwrap().points(11);
         let airfoil = AirfoilData::new(pts, 2, "naca0012", "NACA 0012", 6).unwrap();
         let result = FitResult {
             section_control_points: vec![vec![Vec2::new(1.0, 0.0), Vec2::new(0.1, 0.06)], vec![Vec2::new(0.1, 0.06), Vec2::new(1.0, 0.0)]],
@@ -1346,7 +1346,7 @@ mod tests {
     /// A project of two airfoils, three runs and a search.
     fn larger_project() -> ProjectFile {
         let mut p = with_search(project());
-        let other = AirfoilData::new(bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(11), 2, "naca2412", "NACA 2412", 6).unwrap();
+        let other = AirfoilData::new(bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(11), 2, "naca2412", "NACA 2412", 6).unwrap();
         let second = p.add_airfoil(other);
         let mut run = p.runs[0].clone();
         run.run_id = new_id();
@@ -1483,7 +1483,7 @@ mod tests {
     fn several_airfoils_round_trip() {
         let mut p = project();
         let first = p.airfoils[0].id.clone();
-        let other = AirfoilData::new(bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(11), 2, "naca2412", "NACA 2412", 6).unwrap();
+        let other = AirfoilData::new(bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(11), 2, "naca2412", "NACA 2412", 6).unwrap();
         let second = p.add_airfoil(other.clone());
         assert_ne!(first, second);
         // The same airfoil again, however it is split, is the one it holds.

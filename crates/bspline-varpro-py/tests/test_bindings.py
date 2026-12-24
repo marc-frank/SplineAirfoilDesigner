@@ -12,7 +12,7 @@ import bspline_varpro as bv
 
 @pytest.fixture(scope="module")
 def naca2412():
-    return [(round(x, 6), round(y, 6)) for x, y in bv.naca4("2412", 81)]
+    return [(round(x, 6), round(y, 6)) for x, y in bv.naca("2412", 81)]
 
 
 def test_a_mean_line_has_no_leading_edge():
@@ -28,6 +28,17 @@ def test_naca_points_in_selig_order(naca2412):
     assert len(naca2412) == 161
     assert naca2412[0] == pytest.approx((1.0, 0.0), abs=1e-9)
     assert naca2412[80] == pytest.approx((0.0, 0.0), abs=1e-9)
+
+
+def test_naca_takes_four_or_five_digits():
+    # NACA 23012 is 12 % thick, its max camber of 1.84 % at 13 %.
+    top = max(y for _, y in bv.naca("23012", 81))
+    assert abs(top - 0.0760) < 5e-4
+    assert bv.naca4("0012").tolist() == bv.naca("0012").tolist()
+    with pytest.raises(ValueError, match="four or five digits"):
+        bv.naca("241")
+    with pytest.raises(ValueError, match="1 to 5"):
+        bv.naca("26012")
 
 
 def test_fit_airfoil_meets_the_tolerance_as_the_app_does(naca2412):
@@ -144,7 +155,7 @@ def test_refine_keeps_the_curve(naca2412):
 
 
 def test_mix_is_the_weighted_sum_of_the_fits(naca2412):
-    naca0012 = [(round(x, 6), round(y, 6)) for x, y in bv.naca4("0012", 81)]
+    naca0012 = [(round(x, 6), round(y, 6)) for x, y in bv.naca("0012", 81)]
     # Free knots: each fit has its own, so knots are inserted.
     a = bv.fit(bv.split_sections(naca2412, 2), 10, knots="free")
     b = bv.fit(bv.split_sections(naca0012, 2), 9, knots="free")
@@ -317,7 +328,7 @@ def test_a_fit_is_normalized_and_aligned_on_its_curves_chord(naca2412):
     # at (0, 0) and the trailing edge at (1, 0); the data go with the same
     # map, and the deviations in chords hold.
     turn = math.radians(4)
-    points = [(round(x, 6), round(y, 6)) for x, y in bv.naca4("4415", 41)]
+    points = [(round(x, 6), round(y, 6)) for x, y in bv.naca("4415", 41)]
     mm = [(30 + 250 * (x * math.cos(turn) - y * math.sin(turn)), 8 + 250 * (x * math.sin(turn) + y * math.cos(turn))) for x, y in points]
     for fit, per_chord in [(bv.fit_airfoil(mm, 1e-5), True), (bv.fit(bv.split_sections(mm, 2), 12), False)]:
         le, te = fit.chord
@@ -378,7 +389,7 @@ def test_points_that_tie_for_the_nose_meet_between_them():
     # NACA 0012 without its nose point: the two points beside it are as far
     # from the trailing edge as each other. The sections end on one point
     # between them, on the axis, whichever way the points are listed.
-    points = [tuple(p) for p in bv.naca4("0012", 81)]
+    points = [tuple(p) for p in bv.naca("0012", 81)]
     del points[80]
     upper, lower = bv.split_sections(points, 2)
     assert (len(upper), len(lower)) == (81, 81)

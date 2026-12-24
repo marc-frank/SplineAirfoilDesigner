@@ -5,11 +5,11 @@
 //! worse than uniform ones and off the gap floor where the data have no
 //! feature. The properties are fast and run with the suite.
 
-use bspline_varpro::airfoil::{default_tolerance, Naca4};
+use bspline_varpro::airfoil::{default_tolerance, Naca};
 use bspline_varpro::{fit, ChainOptions, Continuity, FitOptions, Junction, KnotPlacement, Silent, Vec2};
 
 fn naca2412() -> Vec<Vec<Vec2>> {
-    let points: Vec<Vec2> = Naca4::new("2412", true).unwrap().rounded(81, 6);
+    let points: Vec<Vec2> = Naca::new("2412", true).unwrap().rounded(81, 6);
     vec![points[..81].to_vec(), points[80..].to_vec()]
 }
 
@@ -44,7 +44,7 @@ fn varpro_g3_fixed_count() {
 /// every order, pinned to the nose point or fitted.
 #[test]
 fn a_symmetric_outline_gets_a_symmetric_curve() {
-    let points: Vec<Vec2> = Naca4::new("0010", true).unwrap().rounded(81, 6);
+    let points: Vec<Vec2> = Naca::new("0010", true).unwrap().rounded(81, 6);
     let sections = vec![points[..=80].to_vec(), points[80..].to_vec()];
     for (geometric, fixed) in [(true, true), (false, true), (true, false), (false, false)] {
         for order in 0..=3 {
@@ -109,7 +109,7 @@ fn reversed_apart(one: &bspline_varpro::FitResult, other: &bspline_varpro::FitRe
 /// point taken from one section gave 5.6e-9 to 1.9e-6).
 #[test]
 fn the_direction_of_the_points_does_not_matter() {
-    let points: Vec<Vec2> = Naca4::new("2412", true).unwrap().rounded(81, 6);
+    let points: Vec<Vec2> = Naca::new("2412", true).unwrap().rounded(81, 6);
     let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
     let cut = |p: &[Vec2]| vec![p[..=80].to_vec(), p[80..].to_vec()];
     for fixed in [true, false] {
@@ -180,7 +180,7 @@ fn a_symmetric_wedge_in_four_sections_gets_a_symmetric_curve() {
 /// reference, so the fit is the same from either end.
 #[test]
 fn sections_that_share_no_point_are_fitted_alike_from_either_end() {
-    let points: Vec<Vec2> = Naca4::new("2412", true).unwrap().rounded(41, 6);
+    let points: Vec<Vec2> = Naca::new("2412", true).unwrap().rounded(41, 6);
     let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
     let fit_cut = |p: &[Vec2], at: usize, fixed: bool| {
         let chain = ChainOptions {
@@ -205,7 +205,7 @@ fn g2(smoothing: f64) -> ChainOptions {
 /// Fits of the outline `code`, 81 points a side, two sections of `count`
 /// control points, on uniform and on free knots; the free-knot fit no worse.
 fn free_knots_against_uniform(code: &str, count: usize, order: usize, geometric: bool) -> (bspline_varpro::FitResult, bspline_varpro::FitResult) {
-    let points: Vec<Vec2> = Naca4::new(code, true).unwrap().rounded(81, 6);
+    let points: Vec<Vec2> = Naca::new(code, true).unwrap().rounded(81, 6);
     let sections = vec![points[..=80].to_vec(), points[80..].to_vec()];
     let fit_with = |knot_placement| {
         let chain = ChainOptions { continuity: Continuity::All(Junction::new(order, geometric).unwrap()), ..ChainOptions::default() };
@@ -256,7 +256,7 @@ fn spans_on_the_floor(result: &bspline_varpro::FitResult) -> Vec<Vec<Vec2>> {
 /// penalty was divided by a property of the knots, every order from G1 to
 /// C3 put three spans a side on the floor at the trailing edge, x 0.78 to 1.
 fn free_knots_of_naca0012_leave_the_floor(order: usize, geometric: bool) {
-    let outline: Vec<Vec2> = Naca4::new("0012", true).unwrap().rounded(81, 6);
+    let outline: Vec<Vec2> = Naca::new("0012", true).unwrap().rounded(81, 6);
     let fast = turns_fast(&outline);
     let (_, free) = free_knots_against_uniform("0012", 12, order, geometric);
     for span in spans_on_the_floor(&free) {
@@ -333,7 +333,7 @@ fn free_knots_are_no_worse_than_uniform_knots() {
 }
 
 fn naca_cut(code: &str, per_side: usize) -> (Vec<Vec<Vec2>>, Vec<Vec<Vec2>>) {
-    let points: Vec<Vec2> = Naca4::new(code, true).unwrap().rounded(per_side, 6);
+    let points: Vec<Vec2> = Naca::new(code, true).unwrap().rounded(per_side, 6);
     let reversed: Vec<Vec2> = points.iter().rev().copied().collect();
     let cut = |p: &[Vec2]| vec![p[..per_side].to_vec(), p[per_side - 1..].to_vec()];
     (cut(&points), cut(&reversed))
@@ -495,7 +495,7 @@ fn one_section_holding_both_surfaces_gets_symmetric_knots() {
 #[test]
 fn twice_the_points_of_an_outline_give_the_same_curve() {
     let fit_with = |per_side: usize| {
-        let points = Naca4::new("2412", true).unwrap().points(per_side);
+        let points = Naca::new("2412", true).unwrap().points(per_side);
         let sections = vec![points[..per_side].to_vec(), points[per_side - 1..].to_vec()];
         let chain = ChainOptions { continuity: Continuity::All(Junction::new(3, true).unwrap()), ..ChainOptions::default() };
         fit(&sections, &[15, 15], 5, &FitOptions { chain, ..FitOptions::default() }, &mut Silent).unwrap().curves()

@@ -293,13 +293,13 @@ impl App {
         self.mix.mixed(&self.projects)
     }
 
-    /// [`Mix::blended_name`].
-    pub fn blended_mix_name(&self) -> String {
-        self.mix.blended_name(&self.projects)
+    /// [`Mix::shape_name`].
+    pub fn mix_shape_name(&mut self) -> String {
+        self.mix.shape_name(&self.projects)
     }
 
     /// [`Mix::full_name`].
-    pub fn mix_name(&self) -> String {
+    pub fn mix_name(&mut self) -> String {
         self.mix.full_name(&self.projects)
     }
 
@@ -642,8 +642,8 @@ impl App {
     }
 
     /// The first group: the group of fits mixed ("Degree 3, 2 sections, C3",
-    /// in the list with "14 airfoils") and the mix's name, blended from
-    /// its airfoils' names by weight (the field's hint) until one is typed.
+    /// in the list with "14 airfoils") and the mix's name, by its
+    /// shape (the field's hint) until one is typed.
     fn mix_spline_group(&mut self, ui: &mut Ui) {
         let p = self.palette.clone();
         ui.add_space(size::INSET);
@@ -671,9 +671,9 @@ impl App {
         ui.add_space(size::CONTROL_GAP);
         // The name: a step of the mix's history once the field lets go of
         // the keys.
-        let tip = i18n::t("mixing-name-tip");
+        let tip = i18n::tf("mixing-name-tip", &[("app", spline_airfoil_designer::APP_SHORT_NAME.into())]);
         let row = Self::mix_row(ui, &p, i18n::s("mixing-label-name"), true, &tip);
-        let hint = self.blended_mix_name();
+        let hint = self.mix_shape_name();
         let mut name = self.mix.name.clone();
         let field = crate::sidebar::place(ui, row.control, "mix_name", |ui| {
             widgets::named_by(ui, i18n::s("mixing-label-name"), |ui| widgets::text_field(ui, &p, "mix_name", &mut name, row.control.width(), &hint))

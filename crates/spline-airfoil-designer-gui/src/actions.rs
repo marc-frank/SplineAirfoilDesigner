@@ -8,7 +8,7 @@ use web_time::Instant;
 
 use spline_airfoil_designer::analysis::{default_tolerance_and_source, ToleranceSource};
 use spline_airfoil_designer::batch::Batch;
-use spline_airfoil_designer::bspline_varpro::airfoil::{resample, trailing_edge_segment, Naca4};
+use spline_airfoil_designer::bspline_varpro::airfoil::{resample, trailing_edge_segment, Naca};
 use spline_airfoil_designer::bspline_varpro::export::{self, merge_curves, Units};
 use spline_airfoil_designer::formatting::{file_stem, grouped};
 use spline_airfoil_designer::geometry::{AirfoilData, Outline, Split};
@@ -1388,7 +1388,7 @@ impl App {
         if self.refused(Command::NewNaca) {
             return;
         }
-        let mut points = match Naca4::new(code, closed) {
+        let mut points = match Naca::new(code, closed) {
             Ok(naca) => naca.rounded(per_side, 6),
             Err(e) => return self.fail(tf("actions-cannot-create-naca", &[("reason", i18n::clause(&spline_airfoil_designer::said::library(&e)).into())])),
         };
@@ -2718,7 +2718,7 @@ fn a_pasted_text_names_a_file_on_a_drive_only() {
 fn a_file_whose_reader_panics_is_listed_as_not_read() {
     let mut h = crate::ui_tests::harness();
     h.run_steps(2);
-    let naca = Naca4::new("2412", true).unwrap().points(41);
+    let naca = Naca::new("2412", true).unwrap().points(41);
     let text = format!("naca2412\n{}", naca.iter().map(|p| format!("{} {}", p.x, p.y)).collect::<Vec<_>>().join("\n"));
     let file = |name: &str| ToRead::Read(ReadFile { name: name.into(), bytes: Ok(text.clone().into_bytes()), path: None, folder: false });
     let files = vec![file("good.dat"), file("trips.dat"), file("fine.dat")];
@@ -2749,7 +2749,7 @@ fn a_file_whose_reader_panics_is_listed_as_not_read() {
 fn a_file_alone_or_a_paste_whose_reader_panics_is_not_read() {
     let mut h = crate::ui_tests::harness();
     h.run_steps(2);
-    let naca = Naca4::new("2412", true).unwrap().points(41);
+    let naca = Naca::new("2412", true).unwrap().points(41);
     let text = format!("naca2412\n{}", naca.iter().map(|p| format!("{} {}", p.x, p.y)).collect::<Vec<_>>().join("\n"));
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("trips.dat");

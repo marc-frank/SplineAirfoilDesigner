@@ -1740,7 +1740,7 @@ mod tests {
     /// its nose between them, and the same point is on the upper side.
     #[test]
     fn a_place_is_beside_the_nose_of_its_cut() {
-        let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0012", true).unwrap().points(81);
+        let mut points = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("0012", true).unwrap().points(81);
         points.remove(80);
         let today = AirfoilData::new(points.clone(), 2, "", "", 6).unwrap();
         let (_, junctions, seams) = cut_into_sections_by(&points, Split::from(2), Ties::First, None).unwrap();

@@ -45,8 +45,9 @@ impl App {
     /// The bar, from the left: the app's icon and name (where the bar is
     /// the window's title bar), the menus, Save, Undo and Redo, the open
     /// projects; from the right the window's buttons, the version of this
-    /// copy, left of it a newer release that is known, the Help menu and
-    /// Preferences.
+    /// copy, left of it a newer release that is known, the app's page on
+    /// GitHub (left out where the bar has no room for it: About links it
+    /// too), the Help menu and Preferences.
     pub(super) fn title_bar(&mut self, ui: &mut Ui) {
         // Titles with 10 px beside and 4 px above their text, 4 px apart.
         let style = egui::style::StyleModifier::new(|style| {
@@ -86,6 +87,15 @@ impl App {
                 ui.add_space(size::CONTROL_GAP);
                 self.version(ui, &p, &mut controls);
                 ui.add_space(size::CONTROL_GAP);
+                // It, Help and Preferences.
+                if ui.available_width() >= 3.0 * (size::CONTROL_HEIGHT + size::CONTROL_GAP) {
+                    let page = crate::i18n::tf("window-github", &[("app", spline_airfoil_designer::APP_NAME.into())]);
+                    let icon = widgets::named_icon_button(ui, &p, Glyph::GitHub, true, &page, &page);
+                    controls.push(icon.rect);
+                    if icon.clicked() {
+                        crate::dialogs::open_source(self, ui.ctx());
+                    }
+                }
                 let (name, key) = menu::access_key(s(help));
                 let tip = key.map_or(name.clone(), |(_, letter)| format!("{name} ({})", crate::i18n::shortcut(&format!("Alt+{letter}"))));
                 let icon = widgets::named_icon_button(ui, &p, Glyph::Help, true, &name, &tip);

@@ -376,6 +376,13 @@ runlog-token-some-values = { $column }: { $kept } von { $all } Werten
 ## Die Zeilen und die Spaltenansicht
 
 runlog-not-used = Nicht verwendet
+# Die Lampen links der Spalte Lauf: ihr Name in einem Filter-Chip und einem
+# Menü, der Tooltip ihres Trichters, eine Zeile ohne Lampe, und die Lampe
+# eines Laufs, dessen maximale Abweichung die Toleranz überschreitet.
+runlog-warnings = Warnungen
+runlog-filter-warnings = Nach Warnung filtern
+runlog-no-warning = Keine Warnung
+runlog-warning-missed = Toleranz verfehlt
 runlog-not-used-tip = Von diesem Lauf nicht verwendet
 # Der Tooltip eines Pfeils; $key die Taste, die dasselbe tut.
 runlog-hide-search-runs = Läufe dieser Suche ausblenden ({ $key }), mit Strg die aller Suchen

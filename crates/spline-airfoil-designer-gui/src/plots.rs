@@ -3620,12 +3620,12 @@ mod tests {
     /// axes say x/c only at unit chord.
     #[test]
     fn another_airfoil_keeps_the_view_unless_it_is_of_another_size() {
-        let unit = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("2412", true).unwrap().points(41);
+        let unit = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("2412", true).unwrap().points(41);
         let mut plot = MainPlot::default();
         plot.set_data(&unit);
         assert!(plot.view.follow && plot.unit_chord);
         plot.view.pending = None;
-        let thicker = spline_airfoil_designer::bspline_varpro::airfoil::Naca4::new("0018", true).unwrap().points(41);
+        let thicker = spline_airfoil_designer::bspline_varpro::airfoil::Naca::new("0018", true).unwrap().points(41);
         plot.set_data(&thicker);
         assert!(!plot.view.follow && !plot.view.fits_next(), "held");
         let millimetres: Vec<Vec2> = unit.iter().map(|p| p * 250.0).collect();

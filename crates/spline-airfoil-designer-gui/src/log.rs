@@ -24,7 +24,7 @@ use crate::grid::{
     self, Cells, Draw, HeadAsked, Held, List, Look, Move, RowsDrawn, RunInset, Spec, Texts, Value, Values, ROW,
 };
 use crate::runs::{
-    alignment, run_attention, search_attention, Attention, Cell, CellRow, XAxis, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, GROUPS,
+    alignment, run_attention, search_attention, Attention, Cell, CellRow, XAxis, AIRFOIL_COLUMN, ALIGNMENT_COLUMN, COLUMNS, CONTROL_POINTS_COLUMN, GROUPS, LAMP_COLUMN,
     MAX_DEVIATION_COLUMN, NOT_FITTED_COLUMNS, RMS_DEVIATION_COLUMN, RUN_COLUMN,
 };
 use crate::theme::{size, typeface, Glyph, Palette};
@@ -35,25 +35,26 @@ use crate::widgets;
 /// chart's axes. `COLUMNS[c].name` is its key (kept settings,
 /// filters), and stays English.
 pub(crate) fn column_label(column: usize) -> &'static str {
-    COLUMNS[column].label()
+    COLUMNS.get(column).map_or_else(|| i18n::s("runlog-warnings"), |c| c.label())
 }
 
 /// A column's tooltip as the window shows it ("" where it has none).
 fn column_tip(column: usize) -> &'static str {
-    COLUMNS[column].help()
+    COLUMNS.get(column).map_or_else(|| i18n::s("runlog-filter-warnings"), |c| c.help())
 }
 
 /// The log's table.
 pub(crate) static LOG: Spec = Spec {
     id: "log",
     store: "explorer",
-    columns: COLUMNS.len(),
-    key: |c| COLUMNS[c].name,
+    columns: LAMP_COLUMN + 1,
+    lamps: Some(LAMP_COLUMN),
+    key: |c| COLUMNS.get(c).map_or("Warnings", |c| c.name),
     label: column_label,
     help: column_tip,
-    numbers: |c| matches!(COLUMNS[c].kind, Kind::Integer | Kind::Real | Kind::Counts),
+    numbers: |c| COLUMNS.get(c).is_some_and(|c| matches!(c.kind, Kind::Integer | Kind::Real | Kind::Counts)),
     order: crate::runs::default_order,
-    sort: (RUN_COLUMN, true),
+    sort: (AIRFOIL_COLUMN, true),
     name_max: f32::INFINITY,
     items: None,
     compared: RMS_DEVIATION_COLUMN,
@@ -266,16 +267,16 @@ fn airfoil_run_cell(summed_up: usize, runs: usize) -> (Cell, String) {
 }
 
 /// The cells of an airfoil's row: how many runs it sums up of how many, its
-/// name, what it is aligned to, and the Max deviation and Control points of
-/// the best of those it sums up (`best`, that run's cells); every other
+/// name, what it is aligned to, and the Max deviation, Control points and lamp
+/// of the best of those it sums up (`best`, that run's cells); every other
 /// cell blank.
 fn airfoil_cells([summed_up, runs]: [usize; 2], name: &str, align: Option<AlignTo>, best: Option<&[(Cell, String)]>) -> Vec<(Cell, String)> {
-    let mut cells = vec![(Cell::Blank, String::new()); COLUMNS.len()];
+    let mut cells = vec![(Cell::Blank, String::new()); LOG.columns];
     cells[RUN_COLUMN] = airfoil_run_cell(summed_up, runs);
     cells[AIRFOIL_COLUMN] = (Cell::Text(name.to_string()), name.to_string());
     cells[ALIGNMENT_COLUMN] = (alignment(align), AlignTo::label(align).to_string());
     if let Some(best) = best {
-        for c in [MAX_DEVIATION_COLUMN, CONTROL_POINTS_COLUMN] {
+        for c in [MAX_DEVIATION_COLUMN, CONTROL_POINTS_COLUMN, LAMP_COLUMN] {
             cells[c] = best[c].clone();
         }
     }
@@ -2159,8 +2160,8 @@ impl App {
                 values.offer(&cells, s.airfoil, others.matches(&cells));
             }
         }
-        // An airfoil not fitted is a row of its name and alignment (not in
-        // the Chart), which those columns filter (and no others do).
+        // An airfoil not fitted is a row of its name and alignment, without a
+        // lamp (not in the Chart), which those columns filter (and no others do).
         if NOT_FITTED_COLUMNS.contains(&column) && self.explorer.grouped() {
             let fitted: HashSet<AirfoilKey> = self.projects.fits().map(|r| r.airfoil).collect();
             for a in self.projects.airfoils_to_fit().into_iter().filter(|a| !fitted.contains(&a.key)) {

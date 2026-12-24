@@ -459,14 +459,14 @@ fn reduced_jacobian(problem: &VarProProblem, eta: &[f64], theta: &[f64], jt: &DM
 mod tests {
     use super::*;
     use crate::open_uniform_knots;
-    use crate::airfoil::Naca4;
+    use crate::airfoil::Naca;
 
     #[test]
     #[ignore = "timing; cargo test --release -p bspline-varpro reduced_normal_equations_timing -- --ignored --nocapture"]
     fn reduced_normal_equations_timing() {
         // Two sections of 130 points and 25 controls, G3: a free-knot step has
         // 40 knot columns besides θ.
-        let points = Naca4::new("2412", true).unwrap().points(130);
+        let points = Naca::new("2412", true).unwrap().points(130);
         let sections = vec![points[..130].to_vec(), points[129..].to_vec()];
         let options =
             ChainOptions { continuity: Continuity::All(Junction { order: 3, geometric: true }), ..Default::default() };
@@ -502,7 +502,7 @@ mod tests {
     /// NACA 2412 with 81 points a side rounded to six decimals, in two
     /// sections at the nose.
     fn naca2412_rounded() -> Vec<Vec<Vec2>> {
-        let points = Naca4::new("2412", true).unwrap().rounded(81, 6);
+        let points = Naca::new("2412", true).unwrap().rounded(81, 6);
         vec![points[..81].to_vec(), points[80..].to_vec()]
     }
 
@@ -545,7 +545,7 @@ mod tests {
 
     /// NACA 2412, 21 points a side in two sections.
     fn naca2412_in_two() -> Vec<Vec<Vec2>> {
-        let points = Naca4::new("2412", true).unwrap().points(21);
+        let points = Naca::new("2412", true).unwrap().points(21);
         vec![points[..21].to_vec(), points[20..].to_vec()]
     }
 

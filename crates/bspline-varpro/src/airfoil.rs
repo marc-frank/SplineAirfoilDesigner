@@ -1,5 +1,5 @@
 //! Airfoil helpers: default tolerances, leading and trailing edge, thickness
-//! and camber, resampling, and analytic NACA 4-digit sections.
+//! and camber, resampling, and analytic NACA 4-digit and 5-digit sections.
 //!
 //! Coordinates are in Selig order: upper trailing edge, over the leading
 //! edge, to the lower trailing edge.
@@ -17,30 +17,67 @@ use crate::farthest::{climb, crossing, Outline, Spot};
 use crate::linalg::{median, CompleteOrthogonal};
 use crate::{Error, Result, Vec2};
 
-/// Analytic NACA 4-digit section parameterized by `σ = √x`, which makes the
-/// thickness polynomial and the surfaces analytic at the leading edge.
+/// Analytic NACA section of the 4-digit or the 5-digit series, parameterized
+/// by `σ = √x`, which makes the thickness polynomial (one for both series) and
+/// the surfaces analytic at the leading edge.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Naca4 {
-    m: f64,
-    p: f64,
+pub struct Naca {
+    line: CamberLine,
     t: f64,
     a4: f64,
 }
 
-impl Naca4 {
-    /// `closed_te` selects the modified coefficient (-0.1036) for a sharp
-    /// trailing edge, otherwise the original (-0.1015).
+/// The camber line of a [`Naca`] section.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CamberLine {
+    Straight,
+    /// 4-digit: two parabolas that meet at the largest camber `m`, at `p`.
+    Four { m: f64, p: f64 },
+    /// 5-digit: a cubic up to `r`, where its curvature has fallen to 0, and a
+    /// straight line behind it, or with `ratio` (`k2/k1`) above 0 a second
+    /// cubic that turns the line up (reflexed: no pitching moment about the
+    /// quarter chord).
+    Five { r: f64, k1: f64, ratio: f64 },
+}
+
+/// `r`, `k1` (for a design lift coefficient of 0.3) and `k2/k1` of the camber
+/// lines 210 to 250 and the reflexed 221 to 251, as NACA published them
+/// (Report 537; Ladson and others, NASA TM 4741), by their second and third
+/// digits.
+const FIVE_DIGIT_LINES: [(&str, f64, f64, f64); 9] = [
+    ("10", 0.0580, 361.4, 0.0),
+    ("20", 0.1260, 51.64, 0.0),
+    ("30", 0.2025, 15.957, 0.0),
+    ("40", 0.2900, 6.643, 0.0),
+    ("50", 0.3910, 3.230, 0.0),
+    ("21", 0.1300, 51.990, 0.000764),
+    ("31", 0.2170, 15.793, 0.00677),
+    ("41", 0.3180, 6.520, 0.0303),
+    ("51", 0.4410, 3.191, 0.1355),
+];
+
+impl Naca {
+    /// The section `code` names, of four digits (camber, its position,
+    /// thickness) or five (design lift coefficient in steps of 0.15, position
+    /// of the largest camber in twentieths of the chord, 1 for a reflexed
+    /// camber line, thickness). `closed_te` selects the modified coefficient
+    /// (-0.1036) for a sharp trailing edge, otherwise the original (-0.1015).
     pub fn new(code: &str, closed_te: bool) -> Result<Self> {
-        if code.chars().count() != 4 || !code.chars().all(|c| c.is_ascii_digit()) {
+        if !matches!(code.len(), 4 | 5) || !code.chars().all(|c| c.is_ascii_digit()) {
             return Err(Error::NacaDigits);
         }
         let digit = |i: usize| (code.as_bytes()[i] - b'0') as f64;
-        Ok(Naca4 {
-            m: digit(0) / 100.0,
-            p: digit(1) / 10.0,
-            t: code[2..].parse::<f64>().unwrap() / 100.0,
-            a4: if closed_te { -0.1036 } else { -0.1015 },
-        })
+        let (line, thickness) = code.split_at(code.len() - 2);
+        let line = if line.len() == 2 {
+            let (m, p) = (digit(0) / 100.0, digit(1) / 10.0);
+            if m == 0.0 || p == 0.0 { CamberLine::Straight } else { CamberLine::Four { m, p } }
+        } else {
+            let &(_, r, k1, ratio) = FIVE_DIGIT_LINES.iter().find(|l| l.0 == &line[1..]).ok_or(Error::NacaCamberLine)?;
+            // The line is as high as the lift coefficient it is made for.
+            let k1 = k1 * digit(0) / 2.0;
+            if k1 == 0.0 { CamberLine::Straight } else { CamberLine::Five { r, k1, ratio } }
+        };
+        Ok(Naca { line, t: thickness.parse::<f64>().unwrap() / 100.0, a4: if closed_te { -0.1036 } else { -0.1015 } })
     }
 
     fn thickness(&self, sigma: f64) -> f64 {
@@ -48,16 +85,21 @@ impl Naca4 {
         5.0 * self.t * (0.2969 * sigma - 0.1260 * x - 0.3516 * x * x + 0.2843 * x.powi(3) + self.a4 * x.powi(4))
     }
 
+    /// The camber line's height and slope at `x`.
     fn camber(&self, x: f64) -> (f64, f64) {
-        let (m, p) = (self.m, self.p);
-        if m == 0.0 || p == 0.0 {
-            return (0.0, 0.0);
-        }
-        if x < p {
-            (m / (p * p) * (2.0 * p * x - x * x), 2.0 * m / (p * p) * (p - x))
-        } else {
-            let q = (1.0 - p) * (1.0 - p);
-            (m / q * ((1.0 - 2.0 * p) + 2.0 * p * x - x * x), 2.0 * m / q * (p - x))
+        match self.line {
+            CamberLine::Straight => (0.0, 0.0),
+            CamberLine::Four { m, p } if x < p => (m / (p * p) * (2.0 * p * x - x * x), 2.0 * m / (p * p) * (p - x)),
+            CamberLine::Four { m, p } => {
+                let q = (1.0 - p) * (1.0 - p);
+                (m / q * ((1.0 - 2.0 * p) + 2.0 * p * x - x * x), 2.0 * m / q * (p - x))
+            }
+            CamberLine::Five { r, k1, ratio } => {
+                // The cubic's share of the curvature on this side of `r`.
+                let share = if x < r { 1.0 } else { ratio };
+                let fall = ratio * (1.0 - r).powi(3) + r.powi(3);
+                (k1 / 6.0 * (share * (x - r).powi(3) - fall * x + r.powi(3)), k1 / 6.0 * (3.0 * share * (x - r).powi(2) - fall))
+            }
         }
     }
 
@@ -1165,12 +1207,88 @@ mod tests {
 
     #[test]
     fn naca_points_and_tolerance() {
-        let pts: Vec<Vec2> = Naca4::new("2412", true).unwrap().rounded(81, 6);
+        let pts: Vec<Vec2> = Naca::new("2412", true).unwrap().rounded(81, 6);
         assert_eq!(pts.len(), 161);
         assert_eq!(pts[80], Vec2::new(0.0, 0.0));
         assert_eq!(decimal_places(&pts), Some(6));
         assert_eq!(default_tolerance(&pts, Some(6)), 1e-6);
-        assert!(Naca4::new("24x2", true).is_err());
+        assert!(Naca::new("24x2", true).is_err());
+    }
+
+    /// NACA 23012 is the airfoil NACA published: its ordinates (percent of
+    /// the chord) in Report 824, computed by hand and given to two decimals.
+    #[test]
+    fn naca_23012_has_its_published_ordinates() {
+        let published = [
+            (1.25, 2.67, -1.23),
+            (2.5, 3.61, -1.71),
+            (5.0, 4.91, -2.26),
+            (7.5, 5.80, -2.61),
+            (10.0, 6.43, -2.92),
+            (15.0, 7.19, -3.50),
+            (20.0, 7.50, -3.97),
+            (25.0, 7.60, -4.28),
+            (30.0, 7.55, -4.46),
+            (40.0, 7.14, -4.48),
+            (50.0, 6.41, -4.17),
+            (60.0, 5.47, -3.67),
+            (70.0, 4.36, -3.00),
+            (80.0, 3.08, -2.16),
+            (90.0, 1.68, -1.23),
+            (95.0, 0.92, -0.70),
+        ];
+        let points = Naca::new("23012", false).unwrap().points(2001);
+        let at = |side: &[Vec2], x: f64| {
+            let k = side.partition_point(|p| p.x < x).max(1);
+            let (a, b) = (side[k - 1], side[k]);
+            a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)
+        };
+        let upper: Vec<Vec2> = points[..=2000].iter().rev().copied().collect();
+        for (x, up, low) in published {
+            let (u, l) = (100.0 * at(&upper, x / 100.0), 100.0 * at(&points[2000..], x / 100.0));
+            assert!((u - up).abs() < 0.035 && (l - low).abs() < 0.035, "{x}: {u:.3} for {up}, {l:.3} for {low}");
+        }
+    }
+
+    /// Every camber line of the 5-digit series does what its digits say: its
+    /// largest camber is at the second digit's twentieth of the chord, its
+    /// design lift coefficient (thin airfoil theory) 0.15 times the first
+    /// digit, and a reflexed one has no moment about the quarter chord. It
+    /// starts and ends on the chord, and is smooth where its parts meet.
+    #[test]
+    fn the_five_digit_camber_lines_do_what_they_are_named_for() {
+        for (digits, r, _, ratio) in FIVE_DIGIT_LINES {
+            for first in [2, 4] {
+                let naca = Naca::new(&format!("{first}{digits}12"), true).unwrap();
+                let code = format!("{first}{digits}");
+                assert!(naca.camber(0.0).0.abs() < 1e-12 && naca.camber(1.0).0.abs() < 1e-12, "{code}");
+                let (before, after) = (naca.camber(r - 1e-9), naca.camber(r));
+                assert!((before.0 - after.0).abs() < 1e-8 && (before.1 - after.1).abs() < 1e-7, "{code}");
+                let highest = (0..=10_000).map(|i| i as f64 / 10_000.0).max_by(|a, b| naca.camber(*a).0.total_cmp(&naca.camber(*b).0)).unwrap();
+                let position = f64::from(digits.as_bytes()[0] - b'0') / 20.0;
+                assert!((highest - position).abs() < 2e-3, "{code}: {highest}");
+                // Glauert's coefficients: x = (1 - cos θ)/2, by the midpoint rule.
+                let n = 20_000;
+                let (mut a1, mut a2) = (0.0, 0.0);
+                for i in 0..n {
+                    let theta = PI * (i as f64 + 0.5) / n as f64;
+                    let slope = naca.camber((1.0 - theta.cos()) / 2.0).1;
+                    a1 += 2.0 * slope * theta.cos() / n as f64;
+                    a2 += 2.0 * slope * (2.0 * theta).cos() / n as f64;
+                }
+                // At the ideal angle of attack (no load at the nose), of A1 alone.
+                let (lift, moment) = (PI * a1, PI / 4.0 * (a2 - a1));
+                // Within the 3 % the published `k1` of the line 210 is off.
+                assert!((lift / (0.15 * f64::from(first)) - 1.0).abs() < 0.03, "{code}: {lift}");
+                if ratio > 0.0 {
+                    assert!(moment.abs() < 1e-3 * f64::from(first), "{code}: {moment}");
+                }
+            }
+        }
+        for code in ["26012", "20012", "21112", "23212", "123", "230123"] {
+            assert!(Naca::new(code, true).is_err(), "{code}");
+        }
+        assert_eq!(Naca::new("03012", true).unwrap().points(41), Naca::new("0012", true).unwrap().points(41));
     }
 
     /// The rule that set an automatic tolerance: the last decimal (also
@@ -1178,14 +1296,14 @@ mod tests {
     /// noise of points that scatter more than their rounding explains.
     #[test]
     fn the_tolerance_says_where_it_comes_from() {
-        let airfoil = Naca4::new("2412", true).unwrap();
+        let airfoil = Naca::new("2412", true).unwrap();
         let (naca, rounded, coarse) = (airfoil.points(81), airfoil.rounded(81, 6), airfoil.rounded(81, 4));
         assert_eq!(default_tolerance_and_source(&rounded, Some(6)), (1e-6, ToleranceSource::Decimals));
         assert_eq!(default_tolerance_and_source(&coarse, Some(4)).1, ToleranceSource::Decimals);
         // Thickness lengthens the chord a little, and the size's tolerance;
         // that is no other reason. Two percent are.
         for code in ["4415", "4424"] {
-            let points = Naca4::new(code, true).unwrap().rounded(81, 6);
+            let points = Naca::new(code, true).unwrap().rounded(81, 6);
             let size = 1e-6 * outline_size(&points);
             assert!(size > 1e-6, "{code}: {size:e}");
             assert_eq!(default_tolerance_and_source(&points, Some(6)), (size, ToleranceSource::Decimals), "{code}");
@@ -1238,7 +1356,7 @@ mod tests {
     #[test]
     fn a_remainder_that_grows_with_the_spacing_is_no_noise() {
         let naca = |code: &str, per_side: usize| -> Vec<Vec2> {
-            Naca4::new(code, true).unwrap().rounded(per_side, 6)
+            Naca::new(code, true).unwrap().rounded(per_side, 6)
         };
         for per_side in [18, 25, 41, 81, 161] {
             let points = naca("4424", per_side);
@@ -1334,7 +1452,7 @@ mod tests {
     /// same on an outline moved, scaled and turned.
     #[test]
     fn the_chord_turns_with_the_outline() {
-        let naca = Naca4::new("2412", false).unwrap().points(41);
+        let naca = Naca::new("2412", false).unwrap().points(41);
         let chord = Chord::of(&naca).unwrap();
         assert_eq!(chord.leading, Vec2::new(0.0, 0.0));
         assert!((chord.trailing - Vec2::new(1.0, 0.0)).norm() < 1e-15 && (chord.length() - 1.0).abs() < 1e-15);
@@ -1601,7 +1719,7 @@ mod tests {
     #[test]
     fn curves_are_placed_on_their_own_chord() {
         for code in ["0012", "4415", "4424"] {
-            let unit = Naca4::new(code, true).unwrap().points(21);
+            let unit = Naca::new(code, true).unwrap().points(21);
             let (sin, cos) = 0.3f64.sin_cos();
             for (scale, shift) in [(1.0, Vec2::new(0.0, 0.0)), (250.0, Vec2::new(30.0, -12.0)), (0.01, Vec2::new(-0.5, 0.2))] {
                 let moved: Vec<Vec2> = unit.iter().map(|q| shift + scale * Vec2::new(cos * q.x - sin * q.y, sin * q.x + cos * q.y)).collect();
@@ -1848,7 +1966,7 @@ mod tests {
     #[test]
     fn the_largest_thickness_is_at_the_top_of_the_curve() {
         for n in [41, 61, 81] {
-            let points: Vec<Vec2> = Naca4::new("0012", true).unwrap().rounded(n, 6);
+            let points: Vec<Vec2> = Naca::new("0012", true).unwrap().rounded(n, 6);
             let sections = [points[..n].to_vec(), points[n - 1..].to_vec()];
             let fit = crate::fit(&sections, &[15, 15], 5, &crate::FitOptions::default(), &mut crate::Silent).unwrap();
             let curves: Vec<BSpline> = fit.knots.iter().zip(&fit.control_points).map(|(k, c)| BSpline::new(5, k.clone(), c.clone()).unwrap()).collect();

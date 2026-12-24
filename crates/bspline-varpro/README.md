@@ -16,12 +16,12 @@ needed.
 ## Example
 
 ```rust,no_run
-use bspline_varpro::airfoil::{default_tolerance, Naca4};
+use bspline_varpro::airfoil::{default_tolerance, Naca};
 use bspline_varpro::export::{write, Units};
 use bspline_varpro::{fit_to_tolerance, ChainOptions, Continuity, Junction, Silent, ToleranceOptions};
 
 fn main() -> bspline_varpro::Result<()> {
-    let points = Naca4::new("2412", true)?.points(81);
+    let points = Naca::new("2412", true)?.points(81);
     let sections = vec![points[..81].to_vec(), points[80..].to_vec()];
     let options = ToleranceOptions {
         chain: ChainOptions { continuity: Continuity::All(Junction::new(2, true)?), smoothing: 5e-16, ..Default::default() },
@@ -87,7 +87,7 @@ options and `FitResult`. The rest is in modules:
 | `constraints` | Junction and end constraints `C(θ) P = d` |
 | `reparam` | Softplus reparameterization of monotone parameters and of free knots |
 | `diagnostics` | Orthogonal projection, fairness, junction measures |
-| `airfoil` | NACA 4-digit, default tolerance, leading edge, thickness and camber, resampling (with the junctions among the points) |
+| `airfoil` | NACA 4- and 5-digit, default tolerance, leading edge, thickness and camber, resampling (with the junctions among the points) |
 | `corners` | Corners of ordered points, the smoothest curve through them, the place farthest from a point (`farthest_place`: a point, or one inserted between two that tie) |
 | `export` | STEP, IGES, DXF, merging a chain into one curve |
 | `mixing` | Weighted mix of chains of sections, exact, on the union of their knots |
