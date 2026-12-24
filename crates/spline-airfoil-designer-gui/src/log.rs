@@ -1321,28 +1321,36 @@ impl App {
             return;
         }
         self.explorer.grid.table_rect = below;
-        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(below));
-        inside.set_clip_rect(below.intersect(ui.clip_rect()));
-        let empty = self.empty_log(&table);
-        if self.explorer.chart {
-            self.log_chart(&mut inside, below, &table, empty);
-        } else if self.projects.file.is_none() {
-            ui.painter().rect_filled(below, 0.0, p.sheet);
-            crate::plots::centred_hint(ui, below, below, &Empty::NoProject.text(), p.pencil, size::INSET);
-            LOG.hold_focus(&inside, false);
-        } else {
-            let cells = if self.explorer.grid.columns_view { self.columns_view(&mut inside, below, &table) } else { self.rows_view(&mut inside, below, &table) };
-            if let Some(empty) = empty {
-                if self.explorer.grid.empty_state(ui, &p, cells, &empty.text(), empty.filtered()) {
-                    self.filters_changed();
-                }
-            }
-        }
+        let view = if self.explorer.chart { 2 } else { usize::from(self.explorer.grid.columns_view) };
+        let page = crate::motion::page(ui.ctx(), egui::Id::unique("log_page"), view, view as f32);
+        page.show(ui, below, p.sheet, |ui| self.log_below(ui, below, &table));
         self.run_keys(ui, &table);
         self.explorer.follow.frame_done(!self.explorer.chart && self.projects.file.is_some());
         // The log holds the keys by default (design language, The log: Keys).
         if !self.modal_open() {
             self.explorer.grid.take_free_keys(ui);
+        }
+    }
+
+    /// The rows, the columns or the chart in `below` the log's top row.
+    fn log_below(&mut self, ui: &mut Ui, below: Rect, table: &Rc<Table>) {
+        let p = self.palette.clone();
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(below));
+        inside.set_clip_rect(below.intersect(ui.clip_rect()));
+        let empty = self.empty_log(table);
+        if self.explorer.chart {
+            self.log_chart(&mut inside, below, table, empty);
+        } else if self.projects.file.is_none() {
+            ui.painter().rect_filled(below, 0.0, p.sheet);
+            crate::plots::centred_hint(ui, below, below, &Empty::NoProject.text(), p.pencil, size::INSET);
+            LOG.hold_focus(&inside, false);
+        } else {
+            let cells = if self.explorer.grid.columns_view { self.columns_view(&mut inside, below, table) } else { self.rows_view(&mut inside, below, table) };
+            if let Some(empty) = empty {
+                if self.explorer.grid.empty_state(ui, &p, cells, &empty.text(), empty.filtered()) {
+                    self.filters_changed();
+                }
+            }
         }
     }
 

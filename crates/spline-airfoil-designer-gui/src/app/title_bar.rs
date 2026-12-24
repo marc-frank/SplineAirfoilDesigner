@@ -45,7 +45,8 @@ impl App {
     /// The bar, from the left: the app's icon and name (where the bar is
     /// the window's title bar), the menus, Save, Undo and Redo, the open
     /// projects; from the right the window's buttons, the version of this
-    /// copy and, left of it, a newer release that is known.
+    /// copy, left of it a newer release that is known, the Help menu and
+    /// Preferences.
     pub(super) fn title_bar(&mut self, ui: &mut Ui) {
         // Titles with 10 px beside and 4 px above their text, 4 px apart.
         let style = egui::style::StyleModifier::new(|style| {
@@ -68,7 +69,8 @@ impl App {
             };
             #[cfg(not(windows))]
             let named = 0.0;
-            for (title, menu) in Self::MENUS {
+            let [bar_menus @ .., (help, help_menu)] = Self::MENUS;
+            for (title, menu) in bar_menus {
                 let (button, act) = menu::bar_menu(ui, &p, s(title), || menu(self));
                 controls.push(button.rect);
                 titles.push((s(title), button));
@@ -83,6 +85,14 @@ impl App {
                 self.window_buttons(ui, &p, whole);
                 ui.add_space(size::CONTROL_GAP);
                 self.version(ui, &p, &mut controls);
+                ui.add_space(size::CONTROL_GAP);
+                let (name, key) = menu::access_key(s(help));
+                let tip = key.map_or(name.clone(), |(_, letter)| format!("{name} ({})", crate::i18n::shortcut(&format!("Alt+{letter}"))));
+                let icon = widgets::named_icon_button(ui, &p, Glyph::Help, true, &name, &tip);
+                chosen = menu::popup(egui::Popup::menu(&icon), &p, || help_menu(self)).or(chosen.take());
+                controls.push(icon.rect);
+                titles.push((s(help), icon));
+                self.command_icon(ui, &p, Command::Preferences, Glyph::Gear, &mut controls);
                 ui.add_space(size::CONTROL_GAP);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| self.project_tabs(ui, &p, &mut controls));
             });

@@ -5277,14 +5277,14 @@ fn a_menu_opened_by_its_key_gives_the_keys_up_to_the_list_of_the_mixes() {
     assert!(h.ctx.memory(|m| m.has_focus(MIXES.focus())), "the list of the mixes has the keys");
     key(&mut h, egui::Key::E, egui::Modifiers::ALT);
     h.run_steps(2);
-    assert!(h.query_by_label("Preferences...").is_some(), "Alt+E opened Edit");
+    assert!(menu_item(&h, "Align").is_some(), "Alt+E opened Edit");
     for _ in 0..2 {
         key(&mut h, egui::Key::ArrowDown, egui::Modifiers::NONE);
         h.run_steps(2);
     }
     assert_eq!(h.state().mix_view.selected, first, "the list behind the menu did not move");
     let focused = h.ctx.memory(|m| m.focused());
-    assert!(focused.is_some() && focused != Some(MIXES.focus()) && h.query_by_label("Preferences...").is_some(), "an item of the open menu has the keys");
+    assert!(focused.is_some() && focused != Some(MIXES.focus()) && menu_item(&h, "Align").is_some(), "an item of the open menu has the keys");
     key(&mut h, egui::Key::Escape, egui::Modifiers::NONE);
     h.run_steps(3);
     assert!(!egui::Popup::is_any_open(&h.ctx), "Esc closed the menu");

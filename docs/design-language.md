@@ -45,7 +45,7 @@ function that draws it.
 
 ## 2. Colour
 
-### Theme setting (Edit > Preferences)
+### Theme setting (Preferences)
 
 The user picks the **mode** (system, light or dark) and the
 **temperature** (-100 cool .. 0 neutral .. +100 warm). Both are saved and
@@ -1079,11 +1079,14 @@ Every menu, the bar's, a submenu, a context menu or a drop-down's, is a
 action, measured and drawn by `Menu::show`.
 
 - **The window's bar** (30, frame; `app/title_bar.rs`), from the left: the
-  menus; Save, Undo and Redo, flat icons that do what their items do and
-  are not available with the items' reason; the open projects as tabs.
-  From the right: the version; a newer release,
-  the one button of the bar with a border, as it is the one thing there
-  that is news. A rule stands between the groups. **A project's tab**
+  menus File, Edit, View, Fit and Runs; Save, Undo and Redo, flat icons
+  that do what their items do and are not available with the items'
+  reason; the open projects as tabs. At the right, from left to right: a
+  gear icon for Preferences ("Preferences... (Ctrl+,)"); a question mark
+  in a circle for the Help menu ("Help (Alt+H)"); a newer release, the
+  one button of the bar with a border, as it is the one thing there that
+  is news; and the version. A rule stands between the groups at the left.
+  **A project's tab**
   (26 tall) is a caption tab: its name ("*" while unsaved) in pencil, the
   one shown in ink over the ink underline, and a cross (12) at its right
   that closes it, on the tab shown and under the pointer; New project's
@@ -1098,11 +1101,12 @@ action, measured and drawn by `Menu::show`.
   Close as the others: red is for what needs the user. The bar's empty
   places hold the window. macOS, Linux and the browser keep their own
   title bar above it.
-- **The menus**: File, Edit, View, Fit, Runs, Help (the
-  three every desktop app has first, then the app's own), each
-  with its access key underlined (Alt and the key opens it, also in
-  place of a menu that is open; the key alone chooses an item of the open
-  menu, of its submenu where one is open, and with Alt it is the
+- **The menus**: File, Edit, View, Fit, Runs at the left, and Help as a
+  question-mark icon at the right (the three every desktop app has
+  first, then the app's own), each with an access key (underlined on
+  the worded titles; Alt and the key opens it, Alt+H for Help, also in
+  place of a menu that is open; the key alone chooses an item of the
+  open menu, of its submenu where one is open, and with Alt it is the
   bar's). A menu opened by its key has the
   keys: a field being typed in takes what was typed first, the arrows
   and Enter work the menu, not the table behind it, and closed it gives
@@ -1153,8 +1157,9 @@ action, measured and drawn by `Menu::show`.
   the mix column, Add to project, Update mix and the
   File menu's saves and exports; nor does a dialog's default button
   clicked (a field of the dialog).
-  Each command of the File and Edit menus (their submenus aside) and the
-  Fit menu's Fit spline is one entry (`app::Command`), its item's text,
+  Each command of the File and Edit menus (their submenus aside),
+  Preferences and the Fit menu's Fit spline is one entry (`app::Command`),
+  its item's text,
   key, reason and action written once: the menu draws the item from it,
   and the key does what the item does or, where the item is not
   available, changes nothing and says its reason on the status line ("No
@@ -1175,8 +1180,7 @@ action, measured and drawn by `Menu::show`.
   German "Befehl") in every text where the others name Ctrl
   (`i18n::files`).
 - **Access keys**: one key per item of a menu, a letter (a key the
-  keyboard has: German's Öffnen... takes f, not Ö, and Über b). Edit's
-  Preferences... takes E (Paste airfoil keeps P).
+  keyboard has: German's Öffnen... takes f, not Ö, and Über b).
 - **Contents**: File: opening, then starting anew, the project, and
   what is written out of it: Open... (Ctrl+O; any file the app opens,
   an airfoil or a project, as the side bar's Open), Open folder of
@@ -1193,8 +1197,8 @@ action, measured and drawn by `Menu::show`.
   setting that is on or off its name alone, "Undo Bézier"),
   Restore deleted runs with what it brings back ("Restore 3 deleted
   runs"), Copy selected runs (Ctrl+C), Delete selected... (Delete),
-  Paste airfoil (Ctrl+V), Remove airfoil from project, Align (a submenu),
-  and last Preferences... (Ctrl+,); View: Fitting (Ctrl+1) and Mixing
+  Paste airfoil (Ctrl+V), Remove airfoil from project, and Align (a
+  submenu); View: Fitting (Ctrl+1) and Mixing
   (Ctrl+2), the one shown checked, Fit report (Ctrl+R), Sidebar (Ctrl+B),
   Run log (in Mixing Mixes; Ctrl+Shift+E), Trace (Deviation, Curvature),
   Report column; Fit: Fit spline
@@ -1213,7 +1217,8 @@ action, measured and drawn by `Menu::show`.
   and Chart (R, P, C; P pivots between Rows and Columns), Expand all
   airfoils and Expand all searches (Collapse all ... while one is open), Only
   differences (the Columns view's), Shown columns (the column heads' menu
-  has it too); what acts on the table shows it where it is hidden; Help: Keyboard
+  has it too); what acts on the table shows it where it is hidden; Help
+  (the bar's question-mark icon): Keyboard
   shortcuts (F1), Check for updates, Check when the app starts (the
   desktop), About
 
@@ -1861,12 +1866,12 @@ blur 8); a popup of the app's own takes it from the style
 (`visuals.popup_shadow`), never writes its own. Level 2 (dialogs in the browser) has `dialog_shadow` (offset 8,
 blur 24) over the scrim.
 
-### Motion (Edit > Preferences)
+### Motion (Preferences)
 
 Preferences > Motion holds three times, each from 0 (Off) to 1000 ms in
 steps of 25, saved (`motion/scroll_ms`, `motion/zoom_ms`,
 `motion/transition_ms`), with Default resetting all three: **Scrolling**
-(350 ms), **Zooming** (650 ms), and **Transitions** (170 ms,
+(350 ms), **Zooming** (650 ms), and **Transitions** (175 ms,
 `DEFAULT_TRANSITION_MS`). Where the browser asks for reduced motion, all
 three are 0 while the user's own stay stored.
 
@@ -1894,14 +1899,25 @@ All transitions (`motion.rs`) use cubic ease-out (`theme::install` sets
 egui's own `animation_time` to 0 so only `motion.rs` drives them; a
 theme change settles them at once):
 
-- **Control fills** fade in half the Transitions time (85 ms at default):
-  buttons, icon buttons, legend strip toggles and arrows, section heads,
-  checkboxes, choice cells under the pointer and the edge-grey line in a
-  dragged gap.
+- **Control fills** fade in half the Transitions time (about 88 ms at
+  default): buttons, icon buttons, legend strip toggles and arrows,
+  section heads, checkboxes, choice cells under the pointer and the
+  edge-grey line in a dragged gap.
 - **Markers slide** in the Transitions time: the chosen option of a
   segmented choice and of the continuity matrix (labels blending across
   the marker), the active tab's underline, and the shown run's bar and
   (when selected alone) its selection ground in the log and Mixes table.
+- **Pages** (`motion::Page`, `motion::page`): what a tab or a choice of
+  views shows comes in from the side its tab lies on, starting 40 points
+  beside its place (`PAGE_SLIDE`) and sliding there while it fades in,
+  in the Transitions time. The page before is gone at once; only what is
+  painted moves, so clicks count at the final place at once, and the
+  tabs themselves stay where they are. This is so for Fitting and Mixing
+  and the open projects (the left column below its tabs, and the sheets
+  beside it), Report and Points, the sheet's own tabs in a narrow window
+  (Profile, Trace, Report, Points), the data and control points, the
+  log's Rows, Columns and Chart, and the list of the mixes' Rows and
+  Columns.
 - **Things open from where they belong**: menus, popovers, tooltips and
   in-window dialogs fade in over the Transitions time, and one opened by
   a click grows from 0.92 of its size (`ENTRANCE_SCALE`) out of the
@@ -1910,12 +1926,18 @@ theme change settles them at once):
   and trace slide open and shut; settings sections and report groups
   fold (`widgets::folded`); the row of a new run unfolds in the log.
 - **Movements on a plot** take one and a half times the Transitions time
-  (255 ms at default): choosing another run of similar overlapping size
-  morphs the curve and its comb from those shown to the new ones;
-  switching the comb on grows its teeth out of the curve (changing its
-  quantity or density morphs it); autoscale, "Show this place on the
-  profile", zooming to and returning from the worst point, and jumping
-  to a mistake in the load window glide smoothly.
+  (about 263 ms at default): choosing another run of similar overlapping
+  size morphs the curve and its comb from those shown to the new ones;
+  the trace goes along with the profile's curve, its curvature line with
+  its points, its deviation stems and both channels' scales going from
+  what was shown to the new run's in the same time and ending exactly
+  there, while its numbers and labels change at once (as the curve, it
+  is there at once while a weight is dragged, during live fit steps and
+  when the picture is another one); switching the comb on grows its
+  teeth out of the curve (changing its quantity or density morphs it);
+  autoscale, "Show this place on the profile", zooming to and returning
+  from the worst point, and jumping to a mistake in the load window
+  glide smoothly.
 - **Never animated**: numbers and texts change at once; anything dragged
   follows the pointer directly (including a mix whose weights are
   dragged); live fit steps and cancelled runs are drawn as they come;
@@ -1966,6 +1988,8 @@ are filled.
   mix in its bar row), the bin as it deletes a run in the log. **A padlock locks** (`Lock`) a weight of the mix, an icon toggle
   raised while on; **an equals sign** (`Equal`) gives the unlocked weights
   equal shares (the mix column's Weights head).
+- **A gear opens Preferences, a question mark in a circle opens Help**
+  (`Glyph::Gear`, `Help`), at the right of the window's bar.
 - Text symbols are limited to → (from one value to the next), Greek
   letters for maths (κ, dκ/ds) and × between numbers ("2 × 10").
 
@@ -2096,7 +2120,7 @@ Every dialog is built from one kit:
   are theirs only while they have them: Enter presses Close and Esc
   closes them then (Esc before it cancels a running fit), while Enter in
   the main window, or in a dialog over them, is not theirs. Asked for
-  again while open (Edit > Preferences or Ctrl+,; Help > Keyboard
+  again while open (the bar's gear or Ctrl+,; Help > Keyboard
   shortcuts or F1 in the main window), a window comes
   to the front and its first control takes the keys. F1 gives Keyboard shortcuts the keys, opening it if it
   is closed; F1 in it closes it; F1 does nothing while a field is typed
@@ -2172,7 +2196,7 @@ sources.
 1. Need a colour, size or font? Take it from `theme.rs`. If none fits, add
    a **named** token there (named by role, not hue) and document it here.
    A new grey is a lightness pair in `GREY_LIGHTNESS`.
-2. Check it in light and dark, cool and warm (Edit > Preferences), and that it
+2. Check it in light and dark, cool and warm (Preferences), and that it
    follows a switch while the window is open.
 3. A new widget look is a function in `widgets.rs` drawn from the palette,
    26 tall, using the theme's radii and `motion.rs` for any transition.

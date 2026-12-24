@@ -19,7 +19,7 @@ use crate::i18n::s;
 use crate::menu::Menu;
 use crate::mixing::Mode;
 
-/// A command of the File or the Edit menu, or Fit spline.
+/// A command of the File or the Edit menu, Preferences or Fit spline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
     /// Any file the app opens, an airfoil or a project.

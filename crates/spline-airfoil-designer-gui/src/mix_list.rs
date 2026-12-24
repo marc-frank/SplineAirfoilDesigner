@@ -409,6 +409,15 @@ impl App {
             return;
         }
         self.mix_view.grid.table_rect = below;
+        let view = self.mix_view.grid.columns_view;
+        let page = crate::motion::page(ui.ctx(), egui::Id::unique("mixes_page"), view, f32::from(u8::from(view)));
+        page.show(ui, below, p.sheet, |ui| self.mixes_below(ui, below, &list, free, keys));
+    }
+
+    /// The rows or the columns of `list` in `below` its bar: whether no
+    /// dialog holds the clicks (`free`) and it has the keys (`keys`).
+    fn mixes_below(&mut self, ui: &mut Ui, below: Rect, list: &Rc<MixList>, free: bool, keys: bool) {
+        let p = self.palette.clone();
         let mut inside = ui.new_child(egui::UiBuilder::new().id_salt("mixes_table").max_rect(below));
         inside.set_clip_rect(below.intersect(ui.clip_rect()));
         let ui = &mut inside;
@@ -417,14 +426,14 @@ impl App {
         // A row a mix, or pivoted a column a mix.
         let laid = if self.mix_view.grid.columns_view {
             let look = MixLook { order, draft, projects: &self.projects, outlines: &mut self.explorer.outlines };
-            LaidTable::Columns(self.mix_view.grid.lay_columns(ui, &p, below, &list, &look, RunInset::default(), true, 0.0))
+            LaidTable::Columns(self.mix_view.grid.lay_columns(ui, &p, below, list, &look, RunInset::default(), true, 0.0))
         } else {
-            LaidTable::Rows(self.mix_view.grid.lay(ui, &p, below, &list, RunInset::default(), true))
+            LaidTable::Rows(self.mix_view.grid.lay(ui, &p, below, list, RunInset::default(), true))
         };
-        let (reveal, mut asked) = self.mixes_keys(ui, &list, matches!(laid, LaidTable::Columns(_)), laid.page());
+        let (reveal, mut asked) = self.mixes_keys(ui, list, matches!(laid, LaidTable::Columns(_)), laid.page());
         let reveal = reveal.or_else(|| self.mix_view.grid.take_reveal(order));
-        let shown = self.mix_place_shown(&list);
-        let draw = Draw { list: &list, selected: &self.mix_view.selected, shown, linked: None, reveal, scroll: None, arrived: None };
+        let shown = self.mix_place_shown(list);
+        let draw = Draw { list, selected: &self.mix_view.selected, shown, linked: None, reveal, scroll: None, arrived: None };
         let mut look = MixLook { order, draft, projects: &self.projects, outlines: &mut self.explorer.outlines };
         let drawn = match &laid {
             LaidTable::Rows(laid) => self.mix_view.grid.show(ui, &p, &mut self.store, laid, draw, &mut look),

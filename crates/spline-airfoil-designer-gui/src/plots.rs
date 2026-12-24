@@ -1719,6 +1719,12 @@ impl MainPlot {
         self.morph.as_ref().map(|m| m.from.towards(&self.outline(), f64::from(m.at)))
     }
 
+    /// Since when the curve is on its way from the one before, and how far
+    /// it has come, as last drawn: the trace goes with it.
+    pub fn on_its_way(&self) -> Option<(f64, f64)> {
+        self.morph.as_ref().and_then(|m| Some((m.start?, f64::from(m.at))))
+    }
+
     /// The curve and its comb go from the ones before to those measured now.
     fn arrive(&mut self) {
         let Some((mut from, law)) = self.before.take().filter(|_| !self.provisional) else { return };

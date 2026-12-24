@@ -385,6 +385,50 @@ pub fn slide(ctx: &egui::Context, id: egui::Id, key: impl std::hash::Hash, origi
     tween(ctx, id, key, to, 1.0, |a, b, t| a.lerp_towards(b, t)).translate(origin.to_vec2())
 }
 
+/// How a page chosen by tabs comes in: from the side its tab lies on, over
+/// the last stretch, fading in. Only what is painted moves, as of a menu.
+#[derive(Clone, Copy, Default)]
+pub struct Page {
+    /// How far beside its place it is, and how much of it is not there yet.
+    by: f32,
+    missing: f32,
+}
+
+/// The page `key` of those `id` tells apart, `place` along its tabs: on its
+/// way in since `key` changed.
+pub fn page(ctx: &egui::Context, id: egui::Id, key: impl std::hash::Hash, place: f32) -> Page {
+    let page = std::cell::Cell::new(Page::default());
+    tween(ctx, id, key, place, 1.0, |from, to, t| {
+        let side = if to < from { -1.0 } else { 1.0 };
+        page.set(Page { by: side * (1.0 - t) * crate::theme::size::PAGE_SLIDE, missing: 1.0 - t });
+        *to
+    });
+    page.get()
+}
+
+impl Page {
+    /// What of the page `add` draws in `rect`, on `ground`.
+    pub fn show<R>(self, ui: &mut egui::Ui, rect: egui::Rect, ground: egui::Color32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+        let layer = ui.layer_id();
+        let first = ui.ctx().graphics_mut(|g| g.entry(layer).next_idx());
+        let drawn = add(ui);
+        if self.missing > 0.0 {
+            let beside = TSTransform::from_translation(egui::vec2(self.by, 0.0));
+            ui.ctx().graphics_mut(|g| {
+                let list = g.entry(layer);
+                for i in first.0..list.next_idx().0 {
+                    list.mutate_shape(egui::layers::ShapeIdx(i), |s| {
+                        s.transform_after_tessellation = beside * s.transform_after_tessellation;
+                        s.clip_rect = beside.mul_rect(s.clip_rect).intersect(rect);
+                    });
+                }
+            });
+            ui.painter().rect_filled(rect, 0.0, crate::theme::faint(ground, self.missing));
+        }
+        drawn
+    }
+}
+
 /// The fill of the control `id`: `to`, or on its way there from the colour
 /// before, in half a transition's time.
 pub fn fade(ctx: &egui::Context, id: egui::Id, to: egui::Color32) -> egui::Color32 {

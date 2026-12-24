@@ -121,7 +121,13 @@ impl App {
         // Also where it is not drawn: of an empty mix the plot holds nothing.
         self.plot_mix();
         let trace_tab = regions.trace_tab;
-        let below = self.sheet_title(ui, rect, regions, |app, ui, title| app.mix_title_row(ui, title, trace_tab))?;
+        let title_row = |app: &mut Self, ui: &mut Ui, title| app.mix_title_row(ui, title, trace_tab);
+        self.sheet_page(ui, rect, regions, title_row, |app, ui, below, regions| app.mix_below(ui, below, rect.height(), empty, channels, regions))?
+    }
+
+    /// The mix's plots in `below` the title row of a sheet `sheet` tall, or
+    /// the invitation where nothing is chosen (`empty`).
+    fn mix_below(&mut self, ui: &mut Ui, below: Rect, sheet: f32, empty: bool, channels: crate::sheet::SheetTrace, regions: &mut Regions) -> Option<egui::Response> {
         if empty {
             self.mix_view.plot.not_drawn();
             self.mix_view.trace.hide();
@@ -132,7 +138,7 @@ impl App {
         self.mix_view.plot.compared_ink = self.mix_view.hovered.and_then(|key| active.iter().position(|&(i, _)| self.mix.chosen[i].airfoil == key));
         let facts = ProfileFacts { junctions: self.mix_junctions(), ..Default::default() };
         let trace_facts = |app: &mut Self, facts: ProfileFacts| TraceFacts { state: State::Fitted, of_mix: true, junctions: facts.junctions, live: app.mix.dragging, ..Default::default() };
-        self.sheet_plots(ui, below, rect.height(), channels, facts, trace_facts, regions);
+        self.sheet_plots(ui, below, sheet, channels, facts, trace_facts, regions);
         // The toggles' choices are Fitting's too, and the trace's quantity.
         self.main_plot.take_display(&self.mix_view.plot);
         None

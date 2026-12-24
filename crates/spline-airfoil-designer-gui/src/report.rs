@@ -455,7 +455,8 @@ impl App {
             self.copy_icon(ui);
         });
         let content = rect.with_min_y(tabs.bottom());
-        self.report_tab_content(ui, content);
+        let page = crate::motion::page(ui.ctx(), egui::Id::unique("report_page"), self.report_tab, self.report_tab as f32);
+        page.show(ui, content, p.sheet, |ui| self.report_tab_content(ui, content));
     }
 
     /// The current tab of the report in `rect`: the report or the points.
